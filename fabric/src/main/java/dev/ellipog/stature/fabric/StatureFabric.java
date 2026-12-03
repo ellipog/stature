@@ -2,19 +2,14 @@ package dev.ellipog.stature.fabric;
 
 import dev.ellipog.armature.api.ArmatureApi;
 import dev.ellipog.armature.api.net.ArmatureNetwork;
-import dev.ellipog.stature.common.ScaleService;
 import dev.ellipog.stature.common.StatureConfig;
 import dev.ellipog.stature.common.StatureProjectile;
-import dev.ellipog.stature.common.StatureScale;
-import dev.ellipog.stature.common.channel.ChannelService;
 import dev.ellipog.stature.common.command.StatureCommands;
 import dev.ellipog.stature.common.command.StatureEntitySelectors;
-import dev.ellipog.stature.common.frame.FrameService;
 import dev.ellipog.stature.common.frame.StatureDataReload;
 import dev.ellipog.stature.common.frame.StatureFrames;
 import dev.ellipog.stature.common.net.StatureHandshake;
 import dev.ellipog.stature.common.net.StaturePackets;
-import dev.ellipog.stature.common.parts.PartService;
 import dev.ellipog.stature.common.parts.RigRegistry;
 
 import net.fabricmc.api.ModInitializer;
@@ -68,10 +63,16 @@ public final class StatureFabric implements ModInitializer {
         });
 
         // Frames are datapack data, so vanilla /reload must refresh them the same way
-        // /stature reload does. The startup load below stays as the fallback: it runs
-        // after the listener at startup, and guarantees frames exist either way.
+        // /stature reload does. The listener reads and installs them; entities move once the
+        // reload has finished, because only then are the reloaded entity tags bound. The
+        // startup load below stays as the fallback and guarantees frames exist either way.
         ResourceLoader.get(PackType.SERVER_DATA)
                 .registerReloadListener(StatureDataReload.ID, StatureDataReload.listener());
+        ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> {
+            if (success) {
+                StatureDataReload.afterReload(server);
+            }
+        });
 
         EntityTrackingEvents.START_TRACKING.register((entity, player) -> {
             if (entity instanceof Projectile projectile) {
@@ -84,26 +85,14 @@ public final class StatureFabric implements ModInitializer {
                 return;
             }
             if (entity instanceof LivingEntity living) {
-                StaturePackets.sendTo(player, living, ScaleService.stateOf(living));
-                if (ChannelService.hasSyncedState(living)) {
-                    StaturePackets.sendTo(player, living, ChannelService.syncMap(living));
-                }
-                if (PartService.hasParts(living)
-                        || ((StatureScale) living).stature$firstPersonVanilla()) {
-                    StaturePackets.sendPartsTo(player, living, PartService.syncMap(living));
-                }
-                if (FrameService.frameOf(living) != null) {
-                    StatureConfig.sendThresholds(player, living);
-                }
+                StaturePackets.sendTrackedState(player, living);
             }
         });
 
         // Frames are data, so they are read once the server's packs are: a datapack's own frames are
         // not available before that, and /stature reload re-reads them after a pack change.
-        // The vanilla /reload listener above runs first; this stays as the fallback and
-        // records the server so that listener can re-evaluate entities after later reloads.
+        // The vanilla /reload listener above runs first; this stays as the fallback.
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            StatureDataReload.setServer(server);
             StatureFrames.load(server.getResourceManager());
             RigRegistry.instance().load(server.getResourceManager());
             StatureConfig.load(ArmatureApi.platform().configDir());

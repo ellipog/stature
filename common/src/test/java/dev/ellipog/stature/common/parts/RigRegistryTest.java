@@ -23,7 +23,8 @@ class RigRegistryTest {
     @Test
     void theDefaultHumanoidNamesAnatomy() {
         RigRegistry registry = new RigRegistry();
-        assertEquals(List.of("head", "hat"), registry.resolve("stature:humanoid", "head"));
+        // The hat layer hangs off head, so naming it too would warn on every humanoid.
+        assertEquals(List.of("head"), registry.resolve("stature:humanoid", "head"));
         assertEquals(List.of("left_arm"), registry.resolve("stature:humanoid", "arm.left"));
         assertEquals(List.of(""), registry.resolve("stature:humanoid", "all"));
         assertTrue(registry.hasGroup("stature:humanoid", "torso"));

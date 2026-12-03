@@ -107,6 +107,9 @@ public abstract class LivingEntityMixin implements StatureScale {
     private boolean stature$displacementHurt;
 
     @Unique
+    private boolean stature$displacementPending;
+
+    @Unique
     private HitRegion stature$incomingRegion;
 
     @Unique
@@ -278,6 +281,16 @@ public abstract class LivingEntityMixin implements StatureScale {
     }
 
     @Override
+    public boolean stature$displacementPending() {
+        return this.stature$displacementPending;
+    }
+
+    @Override
+    public void stature$setDisplacementPending(boolean pending) {
+        this.stature$displacementPending = pending;
+    }
+
+    @Override
     public HitRegion stature$incomingRegion() {
         return this.stature$incomingRegion;
     }
@@ -383,6 +396,10 @@ public abstract class LivingEntityMixin implements StatureScale {
     private void stature$advanceSize(CallbackInfo info) {
         LivingEntity self = (LivingEntity) (Object) this;
         if (!self.level().isClientSide()) {
+            if (this.stature$displacementPending) {
+                this.stature$displacementPending = false;
+                ScaleService.settle(self);
+            }
             FrameService.ensureAssigned(self);
             ChannelService.tick(self);
             PartService.tick(self);

@@ -13,9 +13,14 @@ import net.minecraft.world.entity.LivingEntity;
  *
  * <p>These channels still use the ordinary channel table: a per-entity override wins, an unset
  * channel follows the scale through its declared exponent, and a frame or command can set either.
- * What sits on top is the server config: a global on/off switch, a strength multiplier for the
- * followed value, and a min/max clamp for the result. The clamp applies to overrides too, because
- * it is a safety bound for hitboxes and explosion radii, not a suggestion.
+ * What sits on top is the server config: a global on/off switch, a strength for the followed
+ * value, and a min/max clamp for the result. The clamp applies to overrides too, because it is a
+ * safety bound for hitboxes and explosion radii, not a suggestion.
+ *
+ * <p>The strength is a power on the followed value, which is the same as multiplying the
+ * channel's own exponent: 1 follows as declared, 0.5 follows half as steeply (a 4x creeper's blast
+ * is 2x, a quarter-size one's is half), 0 stays vanilla. A 1x entity is unchanged at any strength,
+ * so turning a strength down never touches the vanilla mobs around the scaled ones.
  *
  * <p>Disabled means exactly vanilla: a factor of one, whether or not an override is stored. The
  * override survives so turning the channel back on does not lose the pack's choice.
@@ -47,7 +52,18 @@ public final class ChannelTuning {
         float followed = spec.resolve(
                 ScaleService.stateOf(entity).scale(), duck.stature$axes(), null)
                 .orElse(1.0).floatValue();
-        return clamp(followed * StatureConfig.channelStrength(id), min, max);
+        return clamp(strengthen(followed, StatureConfig.channelStrength(id)), min, max);
+    }
+
+    /** The followed value with the configured strength applied: {@code followed ^ strength}. */
+    static float strengthen(float followed, float strength) {
+        if (strength == 1.0F || followed == 1.0F) {
+            return followed;
+        }
+        if (!(strength > 0.0F) || !(followed > 0.0F)) {
+            return 1.0F;
+        }
+        return (float) Math.pow(followed, strength);
     }
 
     /** The linear damage multiplier a projectile inherits from its own scale factor. */

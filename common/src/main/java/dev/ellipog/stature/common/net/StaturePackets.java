@@ -5,8 +5,12 @@ import dev.ellipog.stature.api.ScaleAxes;
 import dev.ellipog.stature.api.ScaleState;
 import dev.ellipog.stature.common.ResolvedThresholds;
 import dev.ellipog.stature.common.ScaleService;
+import dev.ellipog.stature.common.StatureConfig;
 import dev.ellipog.stature.common.StatureScale;
+import dev.ellipog.stature.common.channel.ChannelService;
 import dev.ellipog.stature.common.client.StatureClientHandlers;
+import dev.ellipog.stature.common.frame.FrameService;
+import dev.ellipog.stature.common.parts.PartService;
 
 import java.util.Map;
 
@@ -112,6 +116,32 @@ public final class StaturePackets {
 
     public static void sendTo(ServerPlayer player, LivingEntity entity, ScaleState state) {
         ArmatureNetwork.sendToPlayer(player, payload(entity, state));
+    }
+
+    /**
+     * Tells a viewer who has just started tracking an entity everything vanilla's pairing did not.
+     *
+     * <p>Both loaders call this from their start-tracking event. The client's copy is brand new
+     * then, so it holds the defaults: uniform axes and no eye height, with the scale itself
+     * already delivered by vanilla's attribute sync. An entity still at those defaults (most of
+     * any world) needs no shape packet, which keeps a join or a chunk crossing from costing one
+     * packet per mob in view.
+     */
+    public static void sendTrackedState(ServerPlayer player, LivingEntity entity) {
+        StatureScale duck = (StatureScale) entity;
+        ScaleState state = ScaleService.stateOf(entity);
+        if (!state.axes().isUniform() || duck.stature$eyeHeight() != StatureScale.NO_EYE_HEIGHT) {
+            sendTo(player, entity, state);
+        }
+        if (ChannelService.hasSyncedState(entity)) {
+            sendTo(player, entity, ChannelService.syncMap(entity));
+        }
+        if (PartService.hasParts(entity) || duck.stature$firstPersonVanilla()) {
+            sendPartsTo(player, entity, PartService.syncMap(entity));
+        }
+        if (FrameService.frameOf(entity) != null) {
+            StatureConfig.sendThresholds(player, entity);
+        }
     }
 
     /**

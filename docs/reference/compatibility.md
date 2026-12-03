@@ -10,7 +10,7 @@ choose the scale need care.
 
 ## Armature
 
-Stature requires Armature 1.1.0 or newer on both the client and the server. Armature supplies the
+Stature requires Armature 1.2.0 or newer on both the client and the server. Armature supplies the
 loader seam, the networking and the config reader Stature is built on, so a client without it is
 refused rather than shown a wrong-size world. Install the matching Armature jar beside Stature's.
 

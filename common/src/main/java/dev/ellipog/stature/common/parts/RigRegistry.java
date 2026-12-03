@@ -3,6 +3,7 @@ package dev.ellipog.stature.common.parts;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,26 +44,51 @@ public final class RigRegistry {
 
     private final Map<String, Map<String, RigGroup>> rigs = new LinkedHashMap<>();
 
+    /** The built-in humanoid, fixed at construction, so a reload can read it off-thread. */
+    private final Map<String, RigGroup> humanoid;
+
     public static RigRegistry instance() {
         return INSTANCE;
     }
 
     public RigRegistry() {
         Map<String, RigGroup> humanoid = new LinkedHashMap<>();
-        humanoid.put("head", new RigGroup(List.of("head", "hat"), List.of(0.0F, 0.72F, 0.0F, 1.0F, 1.0F, 1.0F)));
+        // The hat layer is a child of head in every 26.3 humanoid, so it follows the head and must
+        // not be named again: from the root there is no "hat", and under head it would scale twice.
+        humanoid.put("head", new RigGroup(List.of("head"), List.of(0.0F, 0.72F, 0.0F, 1.0F, 1.0F, 1.0F)));
         humanoid.put("torso", new RigGroup(List.of("body"), List.of(0.2F, 0.35F, 0.2F, 0.8F, 0.72F, 0.8F)));
         humanoid.put("arm.left", new RigGroup(List.of("left_arm"), List.of(0.8F, 0.35F, 0.3F, 1.0F, 0.7F, 0.7F)));
         humanoid.put("arm.right", new RigGroup(List.of("right_arm"), List.of(0.0F, 0.35F, 0.3F, 0.2F, 0.7F, 0.7F)));
         humanoid.put("leg.left", new RigGroup(List.of("left_leg"), List.of(0.55F, 0.0F, 0.3F, 0.8F, 0.35F, 0.7F)));
         humanoid.put("leg.right", new RigGroup(List.of("right_leg"), List.of(0.2F, 0.0F, 0.3F, 0.45F, 0.35F, 0.7F)));
         humanoid.put("all", new RigGroup(List.of(""), FULL_BOX));
-        this.rigs.put(DEFAULT_ID, humanoid);
+        this.humanoid = Collections.unmodifiableMap(humanoid);
+        this.rigs.put(DEFAULT_ID, this.humanoid);
+    }
+
+    /**
+     * Rigs read from packs but not yet live: what a reload prepares away from the game thread
+     * and installs once every listener has finished preparing.
+     */
+    public static final class Loaded {
+        private final Map<String, Map<String, RigGroup>> rigs;
+        private final int ignored;
+
+        private Loaded(Map<String, Map<String, RigGroup>> rigs, int ignored) {
+            this.rigs = rigs;
+            this.ignored = ignored;
+        }
     }
 
     /** Reads every rig in every pack, replacing what was there. Returns how many loaded. */
     public int load(ResourceManager resources) {
+        return install(read(resources));
+    }
+
+    /** Reads and checks every rig in every pack, without touching the live rigs. */
+    public Loaded read(ResourceManager resources) {
         Map<String, Map<String, RigGroup>> loaded = new LinkedHashMap<>();
-        loaded.put(DEFAULT_ID, this.rigs.get(DEFAULT_ID));
+        loaded.put(DEFAULT_ID, this.humanoid);
         int ignored = 0;
 
         Map<Identifier, Resource> files =
@@ -93,13 +119,18 @@ public final class RigRegistry {
                 LOG.warn("rig {} could not be read: {}", id, e.toString());
             }
         }
+        return new Loaded(loaded, ignored);
+    }
 
+    /** Makes what {@link #read} prepared the live rigs. Returns how many loaded. */
+    public int install(Loaded loaded) {
         synchronized (this) {
             this.rigs.clear();
-            this.rigs.putAll(loaded);
+            this.rigs.putAll(loaded.rigs);
         }
-        LOG.info("Loaded {} rig(s){}", loaded.size() - 1, ignored == 0 ? "" : " (" + ignored + " ignored)");
-        return loaded.size() - 1;
+        int count = loaded.rigs.size() - 1;
+        LOG.info("Loaded {} rig(s){}", count, loaded.ignored == 0 ? "" : " (" + loaded.ignored + " ignored)");
+        return count;
     }
 
     /** Group names one rig knows, sorted. Empty when the rig is unknown. */

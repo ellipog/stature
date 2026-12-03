@@ -1,9 +1,11 @@
 # Testing Stature
 
-Stature has three layers of tests: game-free JUnit tests, headless in-game gametests on both
-loaders, and Fabric client gametests for the render path. The manual scenarios below are the part
-no automated run can settle: the per-axis drawing, the feel of an ease, and two clients in the same
-world. The last-verified column stays blank until a person has run the row.
+Stature has four layers of tests, the same shape as Tenet's: game-free JUnit tests, per-loader
+wiring tests, headless in-game gametests on both loaders, and a Fabric client tour that walks a
+real client through the scenario table below, photographs it and checks what can be measured. The
+manual rows are what is left once the tour has run: judging the pictures, the feel of an ease, and
+two real clients in the same world. The last-verified column stays blank until a person has run
+the row.
 
 ## Prerequisites
 
@@ -21,12 +23,20 @@ world. The last-verified column stays blank until a person has run the row.
 .\gradlew.bat :api:test :common:test
 ```
 
-The game-free suite is 251 tests: 43 in `:api` and 208 in `:common`, including the docs coverage
-test. `.\gradlew.bat build` runs the same tests, and on Fabric it also runs the server gametests
-because Loom wires `check` to `runGameTest`.
+The game-free suite is 258 tests: 45 in `:api` and 213 in `:common`, including the docs coverage
+test. `.\gradlew.bat build` runs the same tests plus the wiring tests below, and on Fabric it also
+runs the server gametests because Loom wires `check` to `runGameTest`.
 
 The tests are game-free: math, serialization, mixin contracts, and the markdown coverage check.
 Anything that needs a level, a registry or a spawned entity belongs in a gametest.
+
+## Wiring tests
+
+`fabric/src/test` (5 tests) and `neoforge/src/test` (4 tests) check each loader's packaging without
+starting the game: the entrypoints implement the right initialisers, the network backend honours
+Armature's seam, the built `fabric.mod.json` or `neoforge.mods.toml` matches the build's versions,
+and every shared gametest body is registered on that loader. A body added to `StatureGameTests`
+and forgotten in one loader's list fails here, before any game starts.
 
 ## In-game gametests
 
@@ -63,7 +73,7 @@ Every other run, and the shipped jar, registers nothing.
 On a fresh checkout, create `neoforge/run/eula.txt` once with `eula=true` (the run directory is
 gitignored).
 
-A green run reports 31 tests on either loader: the 30 Stature bodies below plus vanilla's
+A green run reports 33 tests on either loader: the 32 Stature bodies below plus vanilla's
 `minecraft:always_pass`.
 
 ### Current coverage
@@ -83,6 +93,8 @@ A green run reports 31 tests on either loader: the 30 Stature bodies below plus 
 | `foreignScaleModifierNoDrift` | M5: a foreign `minecraft:scale` modifier multiplies on top and is not folded into Stature's base |
 | `apiGrowsZombieAndFiresScaleChanged` | M9: a zombie grown through `StatureApi` alone reports `SCALE_CHANGED` with the right from, to and cause, and the stored state agrees with `/stature get` |
 | `projectileScaleInheritsShooter` | M10: an arrow from a 4x shooter inherits a 4x hitbox, 4x direct damage and a sqrt-curve launch speed |
+| `projectileScaleSurvivesReload` | M10: that arrow saved and loaded into a fresh entity keeps its owner, its 4x factor and its box, and its speed is not multiplied a second time |
+| `midEaseSaveLandsOnTarget` | A save a quarter of the way into a 40-tick ease to 4x and a deep shape loads at the target, not the in-between value |
 | `projectileScaleDisabledIsVanilla` | M10: with the channel disabled, the same arrow keeps the vanilla hitbox, damage and speed |
 | `pickupRangeScales` | M10: a 4x pickup channel reaches an item three blocks away |
 | `pickupRangeDisabledIsVanilla` | M10: with the channel disabled, that item stays on the ground |
@@ -118,23 +130,51 @@ these fixtures fit.
 
 This starts a real client, so it needs a logged-in session locally and a virtual display
 (`xvfb-run`) on headless CI. It is not part of `build` and is not run by the headless server
-checks. Screenshots land under `fabric/build/run/clientGameTest/screenshots/`.
-`StatureFabricClientGameTests` currently grows the joined player to 16x, opens the inventory and
-takes `inventory_16x`; comparing it against a baseline waits for an approved screenshot. It then
-fires an arrow from the 16x player (the config clamps the inherited factor to 4) and spawns an
-ownerless arrow carrying a hand-set 3x factor. Both are checked on the client entity, so the first
-covers the normal player-shot path and the second proves the dedicated projectile-scale packet
-works when the client has no owner to derive from. It also saves and reopens a shaped 16x player,
-which covers the connection-at-load regression.
+checks. Each run starts fresh: the task deletes the previous saves, screenshots and
+`config/stature.json` from `fabric/build/run/clientGameTest` first. Screenshots land under
+`fabric/build/run/clientGameTest/screenshots/`. It takes about six minutes.
 
-The manual screenshots for the scenarios below use the same shape: one F2 screenshot per row,
-named `<loader>-<ID>.png` (for example `fabric-R1.png`). Keep them outside git or attach them to a
-release; the repository holds the checklist, not the images.
+Two client gametests run:
+
+- `StatureFabricClientGameTests` grows the joined player to 16x and takes `inventory_16x`, fires an
+  arrow from the 16x player (the config clamps the inherited factor to 4) and spawns an ownerless
+  arrow carrying a hand-set 3x factor, both checked on the client entity, then saves and reopens a
+  shaped 16x player, which covers the connection-at-load regression.
+- `StatureTour` walks the scenario rows below as a script. In singleplayer: R1 to R12, R14, R15
+  and R17, then R16, M5-1 and M5-7 with a 16x husk standing in for the second client, and M5-2.
+  Then R13 and M5-3 on an in-process dedicated server the client joins over the network, where
+  spawn protection, a non-op player and real client prediction live. It photographs every row, and it checks what a picture
+  cannot show: the eye inside the box on both sides, state that must survive death, a dimension
+  change and a relog, client and server positions agreeing after a walk, a tiny sprint stopping
+  like a 1x one, trample counts inside and outside protection, the camera shake from a 16x husk at
+  10, 40, 50 and 200 blocks with the Screen Effect slider and every shake key, and the M5-2 tick
+  times.
+
+The tour logs one `TOUR:` line per step. A failed check is logged as `TOUR: CHECK FAIL`, the run
+carries on so every picture is still taken, and the test fails at the end with the list. The
+script is plain text at the top of `StatureTour.java`; to run a different one without rebuilding,
+point the `STATURE_TOUR` environment variable at a script file. The command list is in the class
+javadoc.
+
+The tour cannot judge a picture, so the screenshots still need a person: compare each one with the
+row's "Look for" column. Name a manual F2 screenshot `<loader>-<ID>.png` (for example
+`neoforge-R1.png`) and keep it outside git or attach it to a release; the repository holds the
+checklist, not the images.
 
 ## Manual scenario table
 
 Every row is one screenshot or check, run on both loaders unless the row says otherwise. Fill the
 last column only after a person has run the row, and name the date, the loader and the commit.
+
+The tour photographs and checks every row on Fabric, so on Fabric a row needs a person only to
+look at its pictures. What it cannot stand in for: NeoForge (the tour is Fabric's client gametest
+API), the feel of R1 in motion, and a real second client for R16. Its husk shows the shake a
+second player would feel, but not their screen.
+
+Two limits of the gametest client shape its rows. It does not draw F3+B hitboxes, so R2's pictures
+show the model and the tour's `dump` line gives the box to compare it with. It pins the render
+distance to 5 chunks, so an entity much past 80 blocks is never sent to it, and R10 is shot from 30
+blocks, turned until the 16x box is out of view while the 100x model is not.
 
 | ID | Setup | Look for | Last verified (date, loader, commit) |
 |---|---|---|---|
@@ -143,10 +183,10 @@ last column only after a person has run the row, and name the date, the loader a
 | R3 | R2, then `E` | paperdoll at normal size, shaped | |
 | R4 | `/stature set @s 16`, `E` | paperdoll at normal size | |
 | R5 | `/stature part @s arm.right 1 2 1`, first person, holding a sword | longer arm, sword at the hand | |
-| R6 | R5 with a frame `first_person_arms: false` | vanilla arm | |
+| R6 | R5 with a frame `vanilla_first_person_arms: true` | vanilla arm in first person, the long arm still in F5 | |
 | R7 | `/stature part @s head 2 2 2`, carved pumpkin on head, F5 | pumpkin follows the head | |
-| R8 | elytra equipped plus `part @s torso 2 1 1` | record whether the elytra follows; document it | |
-| R9 | `/summon zombie ~ ~ ~ {CustomName:"Bob",CustomNameVisible:1b}`, then `/stature set @e[type=zombie,limit=1,sort=nearest] 8` | name tag above the head, shadow scaled | |
+| R8 | elytra equipped plus `part @s torso 2 1 1` | both wings drawn at the uniform-scale size: a torso factor does not reach the elytra (documented in parts and regions) | |
+| R9 | `/summon zombie ~ ~ ~ {CustomName:"Bob",CustomNameVisible:1b}`, then `/stature set @e[type=zombie,limit=1,sort=nearest] 8` | name tag at the top of the head, where vanilla's own 8x puts it; shadow scaled, and still there from 30 blocks | |
 | R10 | `/stature set @e[type=zombie,limit=1,sort=nearest] 100 --dangerous`, look up and away | no popping when the box leaves the frustum | |
 | R11 | `/stature set @s 0.0625`, walk into a wall, look at it from 0.1 blocks | no clipping through the wall (near plane) | |
 | R12 | `/stature set @s 0.0625`, sprint on stone then release | stops like vanilla, no ice sliding (M1) | |
@@ -164,7 +204,7 @@ the same last-verified column.
 | ID | Setup | Look for | Last verified (date, loader, commit) |
 |---|---|---|---|
 | M5-1 | Two clients: A at 16×, B at 200 blocks. Walk A at 10, 40, 50 and 200 blocks from B | B hears and feels the steps at 10 and 40 (the shake reaches 48 blocks), hears but does not feel them at 50, and neither hears nor feels them at 200; B's shake follows the Screen Effect slider; B receives no footstep packet at 200 blocks | |
-| M5-2 | NeoForge dedicated server, 20 zombies at 16× walking for 60 s, then the same pen at 1× | average MSPT within ±5% of the 1× run (see the performance procedure) | |
+| M5-2 | NeoForge dedicated server, 20 zombies at 16× walking for 60 s, then the same pen at vanilla `minecraft:scale` 16 | average MSPT within ±5% of the vanilla 16× run (see the performance procedure) | |
 | M5-3 | Non-op player at 16× walking through leaves and crops inside spawn protection, then inside a claim | nothing breaks in the protected area; a claim mod's cancellation is respected; a non-op cannot trample | |
 | M5-4 | Grow 1× to 16× inside a 3-high tunnel, then inside a sealed pocket | the tunnel ends in open air with at most one compression hit and no death at full health; a truly encased giant takes compression once per second, and armour does not stop it | |
 | M5-5 | `/stature set @s --dangerous 100`, then `/stature set @s 1` | the first reports the box at 16× with the model at 100×; the second gives a vanilla-size model, not a leftover 100× channel | |
@@ -184,8 +224,30 @@ A Fabric client needs Fabric API either way. NeoForge has no companion API mod.
 
 ## Performance check procedure
 
-The M5 acceptance target is no measurable tick-time regression from 20 macro zombies walking for
-60 seconds. Use a NeoForge dedicated server and the same world for both runs.
+The tour measures M5-2 on every run: twenty husks in a barrier pen, 600 server ticks each at 1x,
+at 16x through Stature, at 16x with trampling off, and at 16x through vanilla's own
+`minecraft:scale` attribute with no Stature size at all. The last is the comparison that isolates
+Stature: the same 16x box costs vanilla several times a 1x one (collision, fluid and block-inside
+checks and pathfinding all scale with the box), whatever mod made it that big. Measured
+2026-10-31 on Fabric, singleplayer, one client:
+
+| Run | Mean tick | Median | p90 |
+|---|---|---|---|
+| 1x | 0.77 ms | 0.73 ms | 0.95 ms |
+| 16x, Stature | 3.95 ms | 3.89 ms | 4.16 ms |
+| 16x, Stature, trampling off | 3.62 ms | 3.55 ms | 3.84 ms |
+| 16x, vanilla `minecraft:scale` | 3.86 ms | 3.80 ms | 4.05 ms |
+
+Stature at 16x is within about 2% of vanilla's own 16x, and trampling is about a third of a
+millisecond of the whole pen. The husks wander, so two runs of the same setup differ by a few
+percent; read the table as "same order", not to the last digit. The client frame time is flat
+across all four: the median stayed between 0.69 and 0.77 ms in every setup over three runs, which
+is the spread between two runs of the same setup.
+
+The manual procedure below is the dedicated-server version, for a release check on NeoForge. The
+original M5 acceptance target was no measurable tick-time regression from 20 macro zombies walking
+for 60 seconds; compare the 16x run with a vanilla `minecraft:scale` 16 run, not with 1x. Use a
+NeoForge dedicated server and the same world for every run.
 
 1. Start the server with no other mods, a fixed view distance and simulation distance, clear
    weather, and the chunks around the pen force-loaded.
@@ -195,9 +257,12 @@ The M5 acceptance target is no measurable tick-time regression from 20 macro zom
    the MSPT report. `spark` is an acceptable substitute: `/spark profiler start --timeout 60`.
 4. Apply `/stature set @e[type=minecraft:zombie] 16` to the same pen and repeat the same 60-second
    run with the same player count and view distance.
-5. Compare the average MSPT. The macro run passes when it is within ±5% of the baseline. Record the
-   loader, commit, hardware, player count and both averages.
+5. `/stature reset @e[type=minecraft:zombie]`, then
+   `/execute as @e[type=minecraft:zombie] run attribute @s minecraft:scale base set 16`, and repeat
+   the run once more. This is the vanilla cost of the same box.
+6. Compare the average MSPT of steps 4 and 5. The Stature run passes when it is within ±5% of the
+   vanilla 16x run. Record the loader, commit, hardware, player count and all three averages.
 
-The cost being measured is the trample scan: every fourth tick, over the lower third of the box
-plus the foot layer, capped at `trample_max_per_scan`. Leave the threshold flags at their defaults
-for the comparison, and do not kill or replace the zombies between the two runs.
+Stature's own share is mostly the trample scan: every fourth tick, over the lower third of the
+box plus the foot layer, capped at `trample_max_per_scan`. Leave the threshold flags at their
+defaults for the comparison, and do not kill or replace the zombies between the runs.

@@ -11,7 +11,8 @@
             "dev.ellipog.stature.gametest.StatureFabricGameTests"
         ],
         "fabric-client-gametest": [
-            "dev.ellipog.stature.gametest.StatureFabricClientGameTests"
+            "dev.ellipog.stature.gametest.StatureFabricClientGameTests",
+            "dev.ellipog.stature.gametest.StatureTour"
         ]
     },
     "depends": {

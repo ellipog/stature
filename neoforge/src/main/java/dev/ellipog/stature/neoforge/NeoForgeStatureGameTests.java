@@ -63,6 +63,10 @@ public final class NeoForgeStatureGameTests {
                     StatureGameTests::apiGrowsZombieAndFiresScaleChanged),
             new TestCase("projectile_scale_inherits_shooter",
                     StatureGameTests::projectileScaleInheritsShooter),
+            new TestCase("projectile_scale_survives_reload",
+                    StatureGameTests::projectileScaleSurvivesReload),
+            new TestCase("mid_ease_save_lands_on_target",
+                    StatureGameTests::midEaseSaveLandsOnTarget),
             new TestCase("projectile_scale_disabled_is_vanilla",
                     StatureGameTests::projectileScaleDisabledIsVanilla),
             new TestCase("pickup_range_scales", StatureGameTests::pickupRangeScales),
@@ -96,16 +100,12 @@ public final class NeoForgeStatureGameTests {
             new TestCase("old_command_syntax_still_works",
                     StatureGameTests::oldCommandSyntaxStillWorks));
 
-    private static final DeferredRegister<Consumer<GameTestHelper>> FUNCTIONS =
-            DeferredRegister.create(Registries.TEST_FUNCTION, Stature.MOD_ID);
-
-    static {
-        for (TestCase test : TESTS) {
-            FUNCTIONS.register(test.name(), test::body);
-        }
+    private NeoForgeStatureGameTests() {
     }
 
-    private NeoForgeStatureGameTests() {
+    /** The registered names, in order, so the wiring test can hold them to the shared bodies. */
+    static List<String> names() {
+        return TESTS.stream().map(TestCase::name).toList();
     }
 
     /**
@@ -116,7 +116,14 @@ public final class NeoForgeStatureGameTests {
         if (!Boolean.getBoolean("stature.gametest")) {
             return;
         }
-        FUNCTIONS.register(modBus);
+        // Built here rather than in a static initialiser: a normal run loads this class from the
+        // mod constructor, and a static register would build thirty holders nobody reads.
+        DeferredRegister<Consumer<GameTestHelper>> functions =
+                DeferredRegister.create(Registries.TEST_FUNCTION, Stature.MOD_ID);
+        for (TestCase test : TESTS) {
+            functions.register(test.name(), test::body);
+        }
+        functions.register(modBus);
         modBus.addListener((RegisterGameTestsEvent event) -> {
             Holder<TestEnvironmentDefinition<?>> environment = event.registerEnvironment(
                     Identifier.fromNamespaceAndPath(Stature.MOD_ID, "default"),

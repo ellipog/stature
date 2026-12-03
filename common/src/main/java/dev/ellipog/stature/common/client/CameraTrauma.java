@@ -45,6 +45,12 @@ public final class CameraTrauma {
     /** The most trauma the renderer will ever see, whichever channel supplied it. */
     static final float MAX_TRAUMA = 1.0F;
 
+    /**
+     * The least trauma the camera draws. Below this the roll is under a twentieth of a degree,
+     * so the renderer skips the shake entirely rather than wobbling invisibly.
+     */
+    public static final float VISIBLE_TRAUMA = 0.01F;
+
     /** Trauma one own footstep adds at 4x and above, before the config multipliers. */
     static final float SELF_STEP_TRAUMA = 0.18F;
 

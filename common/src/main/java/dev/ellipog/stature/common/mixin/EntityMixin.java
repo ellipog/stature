@@ -6,11 +6,13 @@ import java.util.Objects;
 import com.mojang.serialization.Codec;
 
 import dev.ellipog.stature.api.ScaleAxes;
+import dev.ellipog.stature.api.ScaleLimits;
 import dev.ellipog.stature.api.ScaleState;
 import dev.ellipog.stature.common.SaveGate;
 import dev.ellipog.stature.common.ScaleService;
 import dev.ellipog.stature.common.StatureProjectile;
 import dev.ellipog.stature.common.StatureScale;
+import dev.ellipog.stature.common.StatureStepper;
 import dev.ellipog.stature.common.StatureConfig;
 import dev.ellipog.stature.common.Thresholds;
 import dev.ellipog.stature.common.api.StatureEvents;
@@ -34,16 +36,20 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -73,7 +79,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * world that will not load.
  */
 @Mixin(Entity.class)
-public abstract class EntityMixin {
+public abstract class EntityMixin implements StatureStepper {
 
     private static final Logger STATURE_LOG = LoggerFactory.getLogger("stature");
 
@@ -99,42 +105,69 @@ public abstract class EntityMixin {
     private static final String KEY_FORMAT = "stature_format";
 
     /**
+     * The scale an ease was heading for when the entity saved. Only written mid-ease: vanilla
+     * saves the scale attribute's base, which holds the in-between value of that tick.
+     */
+    private static final String KEY_TARGET_SCALE = "stature_target_scale";
+
+    /**
      * The save format's own version, bumped the day attribute channels stopped writing bases.
      * Loads from before it get their reach and step bases restored (see below); anything at or
      * past it was written under the modifier regime and needs no repair.
      */
     private static final int SAVE_FORMAT = 2;
 
+    @Unique
+    private boolean stature$heavyStep;
+
+    @Override
+    public boolean stature$heavyStep() {
+        return this.stature$heavyStep;
+    }
+
     /**
-     * Gives macro entities heavier footsteps: the same terminal sound call vanilla ends at,
-     * with volume up and pitch down by scale. Reimplemented rather than argument-tweaked
-     * because the call between here and there differs per loader; this shape is vanilla on
-     * both. Carpet-muffled steps bypass this method and stay vanilla-pitched.
+     * Gives macro entities heavier footsteps, whatever sound their step makes.
      *
-     * <p>{@code BlockState.getSoundType()} is deprecated in 26.3, but vanilla's own
-     * {@code Entity.playStepSound} still calls it and there is no public replacement. NeoForge's
-     * {@code IBlockStateExtension} adds one, but it is not on :common's NeoForm classpath, so the
-     * call stays and the warning is suppressed with this reason rather than left to hide others.
+     * <p>Wraps the one call every walking step goes through. Most mobs override
+     * {@code playStepSound} with their own sound (a zombie's, a spider's, an iron golem's) and never
+     * reach the block's, so a hook inside {@code Entity.playStepSound} only ever heard players. The
+     * step is marked for the length of the call and {@code playSound} reshapes whatever it plays,
+     * louder and deeper by scale, on both loaders: NeoForge's block step extension ends in the same
+     * {@code entity.playSound}. The camera shake travels from here too, once per step, server-side.
      */
-    @SuppressWarnings("deprecation")
-    @Inject(
-            method = "playStepSound(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)V",
-            at = @At("HEAD"),
-            cancellable = true)
-    private void stature$stepSeismic(BlockPos pos, BlockState blockState, CallbackInfo info) {
-        if ((Object) this instanceof LivingEntity living
-                && StatureConfig.enabled(living, StatureConfig.SEISMIC_FOOTSTEPS)
-                && StatureConfig.isMacro(living)) {
-            SoundType soundType = blockState.getSoundType();
-            float volume = soundType.getVolume() * Thresholds.stepVolume(living, 0.15F);
-            living.playSound(soundType.getStepSound(),
-                    volume,
-                    soundType.getPitch() * Thresholds.stepPitch(living, 1.0F));
-            info.cancel();
-            if (!living.level().isClientSide()) {
-                StaturePackets.broadcastFootstep(living, volume);
-            }
+    @WrapOperation(
+            method = "walkingStepSound",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/Entity;playStepSound(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)V"))
+    private void stature$heavyStep(Entity self, BlockPos pos, BlockState state, Operation<Void> original) {
+        if (!(self instanceof LivingEntity living)
+                || !StatureConfig.enabled(living, StatureConfig.SEISMIC_FOOTSTEPS)
+                || !StatureConfig.isMacro(living)) {
+            original.call(self, pos, state);
+            return;
         }
+        this.stature$heavyStep = true;
+        try {
+            original.call(self, pos, state);
+        } finally {
+            this.stature$heavyStep = false;
+        }
+        if (!living.level().isClientSide()) {
+            StaturePackets.broadcastFootstep(living, Thresholds.stepVolume(living, 0.15F));
+        }
+    }
+
+    /** A step's volume, for every entity that plays sounds through {@code Entity.playSound}. */
+    @ModifyVariable(method = "playSound(Lnet/minecraft/sounds/SoundEvent;FF)V", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+    private float stature$heavyStepVolume(float volume) {
+        return this.stature$heavyStep ? StatureStepper.volume((Entity) (Object) this, volume) : volume;
+    }
+
+    /** A step's pitch, for the same callers. */
+    @ModifyVariable(method = "playSound(Lnet/minecraft/sounds/SoundEvent;FF)V", at = @At("HEAD"), argsOnly = true, ordinal = 1)
+    private float stature$heavyStepPitch(float pitch) {
+        return this.stature$heavyStep ? StatureStepper.pitch((Entity) (Object) this, pitch) : pitch;
     }
 
     /**
@@ -181,7 +214,14 @@ public abstract class EntityMixin {
             return;
         }
 
-        ScaleAxes axes = scaled.stature$axes();
+        // Where an ease is going, not where it is: the attribute base and the live axes hold this
+        // tick's in-between value, and a load lands rather than resuming, so saving them would
+        // freeze a ten-second grow a second in for good.
+        ScaleState settled = ScaleService.settledState((LivingEntity) scaled);
+        if (settled.scale() != ScaleService.stateOf((LivingEntity) scaled).scale()) {
+            output.putFloat(KEY_TARGET_SCALE, settled.scale());
+        }
+        ScaleAxes axes = settled.axes();
         float eyeHeight = scaled.stature$eyeHeight();
         Identifier frame = scaled.stature$frame();
         FrameSource source = scaled.stature$frameSource();
@@ -241,6 +281,16 @@ public abstract class EntityMixin {
                 ? ScaleService.stateOf(beforeLiving)
                 : null;
         Identifier beforeFrame = scaled.stature$frame();
+
+        float targetScale = input.getFloatOr(KEY_TARGET_SCALE, Float.NaN);
+        if (Float.isFinite(targetScale) && scaled instanceof LivingEntity easing) {
+            // Saved mid-ease: vanilla has just restored the base it saved, which was that tick's
+            // in-between value. The ease does not resume, so land on where it was going.
+            AttributeInstance scale = easing.getAttribute(Attributes.SCALE);
+            if (scale != null) {
+                scale.setBaseValue(ScaleLimits.clamp(targetScale));
+            }
+        }
 
         float width = input.getFloatOr(KEY_WIDTH, 1.0F);
         float height = input.getFloatOr(KEY_HEIGHT, 1.0F);
@@ -369,8 +419,8 @@ public abstract class EntityMixin {
                 if (partsOrHands) {
                     // The hands flag rides the parts packet, so a framed entity whose silhouette
                     // is otherwise vanilla still has to send it: without this a
-                    // first_person_arms frame with no parts would read vanilla on the server
-                    // after a load and vanilla everywhere on the clients tracking it.
+                    // vanilla_first_person_arms frame with no parts would read vanilla on the
+                    // server after a load and vanilla everywhere on the clients tracking it.
                     StaturePackets.broadcastParts(living, PartService.syncMap(living));
                 }
             }

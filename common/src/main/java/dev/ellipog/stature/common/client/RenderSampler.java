@@ -14,6 +14,10 @@ import dev.ellipog.stature.api.ScaleAxes;
  * <p>Pure math, no game classes: the interpolation is unit-testable headlessly, which is also
  * why the partial tick is clamped into {@code [0, 1]} the same way the old state blend did --
  * a NaN must degrade to the previous sample rather than paint the entity nowhere.
+ *
+ * <p>The first tick seeds both samples. A 16x entity that comes into view has no previous tick
+ * here, and blending from the 1x default would draw it growing out of nothing on arrival. Until
+ * that first tick, {@link #seeded()} is false and the caller draws the live value instead.
  */
 public final class RenderSampler {
 
@@ -22,12 +26,25 @@ public final class RenderSampler {
     private ScaleAxes prevAxes = ScaleAxes.UNIFORM;
     private ScaleAxes curAxes = ScaleAxes.UNIFORM;
 
+    private boolean seeded;
+
     /** Records this tick's visual scale and shape, shifting the previous sample back. */
     public void tick(float scale, ScaleAxes axes) {
-        this.prevScale = this.curScale;
-        this.prevAxes = this.curAxes;
+        if (this.seeded) {
+            this.prevScale = this.curScale;
+            this.prevAxes = this.curAxes;
+        } else {
+            this.prevScale = scale;
+            this.prevAxes = axes;
+            this.seeded = true;
+        }
         this.curScale = scale;
         this.curAxes = axes;
+    }
+
+    /** Whether a tick has been recorded yet. Before one, the samples are only the 1x default. */
+    public boolean seeded() {
+        return this.seeded;
     }
 
     /** The uniform scale blended to this frame's partial tick. */
@@ -38,6 +55,10 @@ public final class RenderSampler {
 
     /** The shape blended to this frame's partial tick. */
     public ScaleAxes axes(float partialTick) {
+        // Almost every entity holds one shape for good: no blend, no allocation, every frame.
+        if (this.prevAxes.equals(this.curAxes)) {
+            return this.curAxes;
+        }
         return ScaleAxes.lerp(this.prevAxes, this.curAxes, unit(partialTick));
     }
 

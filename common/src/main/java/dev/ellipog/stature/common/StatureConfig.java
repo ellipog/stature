@@ -162,8 +162,8 @@ public final class StatureConfig {
      * Numeric tuning for the channels Stature applies itself, rather than through an attribute,
      * plus the camera-shake strengths.
      *
-     * <p>Every channel has a strength multiplier for its followed value and a min/max clamp for the
-     * resolved factor. The projectile channel also has damage and speed strengths; both default to
+     * <p>Every channel has a strength for its followed value (a power, so 1x stays 1x) and a
+     * min/max clamp for the resolved factor. The projectile channel also has damage and speed strengths; both default to
      * a sane multiplication and can be zeroed without disabling the size inheritance. The camera
      * keys are plain multipliers: 0 silences the shake without touching the footstep flag.
      */
@@ -364,7 +364,7 @@ public final class StatureConfig {
         return TUNING.getOrDefault(key, 1.0F);
     }
 
-    /** The strength multiplier for one tuned channel. */
+    /** The strength for one tuned channel: a power on its followed value. */
     public static float channelStrength(String channelId) {
         return tuning(tuningKey(channelId, "_strength"));
     }
@@ -765,12 +765,9 @@ public final class StatureConfig {
             LOG.warn(problem.render());
         }
 
-        if (validTuningRanges(nextTuning)) {
-            TUNING.clear();
-            TUNING.putAll(nextTuning);
-        } else {
-            LOG.warn("config {} has a tuning minimum above its maximum; keeping the previous tuning", source);
-        }
+        keepPreviousInvertedPairs(nextTuning, source);
+        TUNING.clear();
+        TUNING.putAll(nextTuning);
     }
 
     /** Reads the preset switches and definitions, keeping the previous ones on a bad shape. */
@@ -963,6 +960,29 @@ public final class StatureConfig {
         Bound bound = BOUNDS.get(key);
         return bound != null && Float.isFinite(value)
                 && value >= bound.min() && value <= bound.max();
+    }
+
+    /**
+     * Puts back the previous values of any min/max pair the new file inverts, and only that pair.
+     *
+     * <p>Each value can be in range on its own and still invert its pair. The rest of the file is
+     * independent of that mistake and still applies; the warning names the pair to fix.
+     */
+    private static void keepPreviousInvertedPairs(Map<String, Float> next, String source) {
+        for (String key : List.copyOf(next.keySet())) {
+            if (!key.endsWith("_min")) {
+                continue;
+            }
+            String stem = key.substring(0, key.length() - 4);
+            String maxKey = stem + "_max";
+            Float max = next.get(maxKey);
+            if (max != null && next.get(key) > max) {
+                LOG.warn("config {}: {} ({}) is above {} ({}); keeping the previous pair",
+                        source, key, next.get(key), maxKey, max);
+                next.put(key, TUNING.get(key));
+                next.put(maxKey, TUNING.get(maxKey));
+            }
+        }
     }
 
     /** Every min/max pair still satisfies min <= max. */

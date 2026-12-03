@@ -4,7 +4,8 @@
 # Fabric server gametests Loom wires into `check`. The NeoForge gametest is a run task rather than
 # a test task, so it stays a separate command (TESTING.md) instead of being hidden in here.
 #
-# No release or publish workflow: a release is a decision, not a side effect of a commit.
+# Publishing is release.yml's job, and it runs only on a `v*` tag or a button press: a release is a
+# decision, not a side effect of a commit.
 name: Build
 
 on:

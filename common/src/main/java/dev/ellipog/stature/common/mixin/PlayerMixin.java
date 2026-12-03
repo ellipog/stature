@@ -5,6 +5,7 @@ import java.util.Optional;
 import dev.ellipog.stature.common.PickupReach;
 import dev.ellipog.stature.common.StatureConfig;
 import dev.ellipog.stature.common.StatureScale;
+import dev.ellipog.stature.common.StatureStepper;
 import dev.ellipog.stature.common.channel.ChannelService;
 import dev.ellipog.stature.common.channel.ChannelTuning;
 import dev.ellipog.stature.common.parts.HitRegion;
@@ -24,6 +25,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -94,5 +96,20 @@ public abstract class PlayerMixin {
             Optional<HitRegion> region = RegionService.resolveHit(victim, entityHit.getLocation());
             region.ifPresent(hitRegion -> ((StatureScale) victim).stature$setIncomingRegion(hitRegion));
         }
+    }
+
+    /**
+     * A macro player's step volume. {@code Player} overrides {@code playSound} without calling the
+     * entity's, so the reshaping in {@code EntityMixin} needs this twin. See {@link StatureStepper}.
+     */
+    @ModifyVariable(method = "playSound(Lnet/minecraft/sounds/SoundEvent;FF)V", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+    private float stature$heavyStepVolume(float volume) {
+        return StatureStepper.volume((Entity) (Object) this, volume);
+    }
+
+    /** A macro player's step pitch, the twin of the volume above. */
+    @ModifyVariable(method = "playSound(Lnet/minecraft/sounds/SoundEvent;FF)V", at = @At("HEAD"), argsOnly = true, ordinal = 1)
+    private float stature$heavyStepPitch(float pitch) {
+        return StatureStepper.pitch((Entity) (Object) this, pitch);
     }
 }

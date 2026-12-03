@@ -1,0 +1,343 @@
+# Tagged releases and manual builds for Stature.
+#
+# Two triggers and nothing else, deliberately: no run on an ordinary push or a pull request. A
+# release is a decision (a tag) or a button press, not a side effect of committing. Everything is a
+# pre-release for now -- `prerelease: true` below is the single line to flip when a stable release
+# is wanted.
+#
+# Armature has to be released before this runs: Stature compiles against the artefact Armature's
+# own release workflow publishes to maven.ellipog.dev, and this checks that `armature_version` is
+# there before building rather than letting it fail later as an unresolved coordinate.
+#
+# The same steps as Tenet's release workflow, plus the NeoForge gametest run, which `build` does
+# not include (see build.yml).
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # A test JVM that keeps a server thread alive would otherwise run to GitHub's 6-hour cap.
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # The tag and the built version have to name the same version, *including the Minecraft
+      # version*: v0.1.0+26.3. The same mod version can ship once per MC line (the Maven coordinates
+      # differ by MC), so a bare v0.1.0 tag could not say which line it releases. A jar called
+      # `stature-fabric-26.3-0.1.0.jar` published under a tag naming another version is a release
+      # whose download does not match its name, and nothing else here would notice. Runs before the
+      # build, so a mismatch fails in seconds instead of after twenty minutes.
+      - name: Resolve the versions and check the tag against them
+        id: version
+        run: |
+          set -euo pipefail
+          read_version() { sed -n "s/^$1=//p" gradle.properties | tr -d '\r' | head -n 1; }
+          version="$(read_version version)"
+          armature_version="$(read_version armature_version)"
+          minecraft_version="$(read_version minecraft_version)"
+          if [ -z "$version" ]; then
+            echo "::error::no version= line in gradle.properties"
+            exit 1
+          fi
+          if [ -z "$armature_version" ]; then
+            echo "::error::no armature_version= line in gradle.properties"
+            exit 1
+          fi
+          if [ -z "$minecraft_version" ]; then
+            echo "::error::no minecraft_version= line in gradle.properties"
+            exit 1
+          fi
+          tag="v$version+$minecraft_version"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "$tag" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match version=$version minecraft_version=$minecraft_version in gradle.properties (expected $tag)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "armature_version=$armature_version" >> "$GITHUB_OUTPUT"
+          echo "minecraft_version=$minecraft_version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # A static bucket will happily overwrite a published version, and then every consumer's cache
+      # disagrees with every other one about what "0.1.0" means. A real repository refuses, and this
+      # is the same refusal one HEAD request deep, before the build rather than after it.
+      - name: Refuse to publish a version that already exists
+        env:
+          BASE: https://maven.ellipog.dev
+        run: |
+          set -euo pipefail
+          version='${{ steps.version.outputs.version }}'
+          mc='${{ steps.version.outputs.minecraft_version }}'
+          for artifact in stature-api stature-common stature-fabric stature-neoforge; do
+            url="$BASE/dev/ellipog/${artifact}-${mc}/${version}/${artifact}-${mc}-${version}.pom"
+            # `|| { ... }` rather than relying on `set -e`: an assignment whose command substitution
+            # fails aborts the step with curl's own exit code and no output at all. A repository
+            # that cannot be reached is a different fault from a version that is already published,
+            # and it says so.
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$url")" || {
+              echo "::error::could not reach $url (curl exit $?)"
+              exit 1
+            }
+            case "$code" in
+              404) echo "not published yet: ${artifact}-${mc} ${version}" ;;
+              200) echo "::error::${artifact}-${mc} ${version} is already published at $url"
+                   echo "Published versions are permanent. Bump version= in gradle.properties and tag again."
+                   exit 1 ;;
+              *)   echo "::error::could not check $url (HTTP $code)"
+                   exit 1 ;;
+            esac
+          done
+
+      # The credentials and the bucket, checked before the build rather than after it, with
+      # rclone's own words in the annotation. "Access Denied" reads the same for a wrong key, an
+      # absent key and a key with a typo in its name.
+      - name: Check the upload credentials
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          # Secrets are pasted, and a pasted value carries a trailing space or newline often enough
+          # to plan for: a stray space in the account id makes the endpoint an invalid URI, which
+          # reads as a wrong key. Trimmed here, so a whitespace-only value is also caught by the
+          # emptiness check below.
+          export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$(printf '%s' "${RCLONE_CONFIG_R2_ACCESS_KEY_ID:-}" | tr -d '[:space:]')"
+          export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$(printf '%s' "${RCLONE_CONFIG_R2_SECRET_ACCESS_KEY:-}" | tr -d '[:space:]')"
+          export RCLONE_CONFIG_R2_ENDPOINT="$(printf '%s' "${RCLONE_CONFIG_R2_ENDPOINT:-}" | tr -d '[:space:]')"
+          missing=0
+          for name in RCLONE_CONFIG_R2_ACCESS_KEY_ID RCLONE_CONFIG_R2_SECRET_ACCESS_KEY RCLONE_CONFIG_R2_ENDPOINT; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is empty"
+              missing=1
+            fi
+          done
+          if [ "$missing" != 0 ]; then
+            echo "Set R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ACCOUNT_ID as repository secrets on ellipog/stature."
+            exit 1
+          fi
+          if ! command -v rclone >/dev/null; then
+            curl -fsSL https://downloads.rclone.org/rclone-current-linux-amd64.zip -o rclone.zip
+            unzip -q -o rclone.zip
+            sudo install -m 0755 rclone-*-linux-amd64/rclone /usr/local/bin/rclone
+          fi
+          # `sed -n 1p` rather than `head -n 1`: head closes the pipe, rclone dies of SIGPIPE, and
+          # pipefail turns a one-line banner into a failed release.
+          rclone version | sed -n 1p
+          rclone listremotes
+          if ! out="$(rclone lsf R2:ellipog-maven 2>&1)"; then
+            escaped="$(printf '%s' "$out" | head -c 1200 | sed 's/%/%25/g; s/\r//g' | awk '{ printf "%s%%0A", $0 }')"
+            echo "::error::rclone could not list the bucket: ${escaped}"
+            exit 1
+          fi
+          echo "the bucket is reachable"
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      # Stature compiles against a *published* Armature, not its source tree, so the version this
+      # repo declares has to exist on the repository. Otherwise the failure arrives much later as a
+      # resolution error naming a coordinate, which does not say that the version was never
+      # released.
+      - name: Check Armature is published at the version Stature compiles against
+        env:
+          BASE: https://maven.ellipog.dev
+        run: |
+          set -euo pipefail
+          version='${{ steps.version.outputs.armature_version }}'
+          mc='${{ steps.version.outputs.minecraft_version }}'
+          url="$BASE/dev/ellipog/armature-common-${mc}/${version}/armature-common-${mc}-${version}.pom"
+          code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$url")" || {
+            echo "::error::could not reach $url (curl exit $?)"
+            exit 1
+          }
+          if [ "$code" != "200" ]; then
+            echo "::error::Armature $version is not published (HTTP $code at $url)"
+            echo "Release Armature first: bump its version, push the tag, and let its workflow publish."
+            exit 1
+          fi
+          echo "Armature $version is published: $url"
+
+      # `build` includes `check` includes `test`, so the JUnit suites, the wiring tests and the
+      # Fabric server gametests all run here, and a failing one stops the release. The NeoForge
+      # gametests are a run task, so they get their own line. The log is kept in a file as well as
+      # the console so the next step can read it.
+      - name: Build with Gradle
+        run: |
+          set -o pipefail
+          ./gradlew build --console=plain 2>&1 | tee "$RUNNER_TEMP/stature.log"
+          ./gradlew :neoforge:runGameTestServer --console=plain 2>&1 | tee -a "$RUNNER_TEMP/stature.log"
+
+      # A failed build's reason, in the run's own summary and annotations rather than only in a log
+      # nobody opens.
+      - name: Report what the build said
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/stature.log"
+          [ -f "$log" ] || exit 0
+          {
+            echo '### The build failed, and Gradle said'
+            echo '```'
+            tail -n 80 "$log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Everything Gradle writes between these two markers is the fault. One annotation carries
+          # it whole (newlines escaped, because the run UI keeps only the first ten annotations), and
+          # the first few lines are repeated one per annotation so they read without expanding.
+          block="$(sed -n '/FAILURE: Build failed with an exception/,/^BUILD FAILED/p' "$log" | head -n 60 | cut -c1-500)"
+          if [ -z "$block" ]; then
+            block="$(tail -n 60 "$log" | cut -c1-500)"
+          fi
+          escaped="$(printf '%s\n' "$block" | sed 's/%/%25/g; s/\r//g' | awk '{ printf "%s%%0A", $0 }')"
+          echo "::error::stature.log said: ${escaped}"
+          printf '%s\n' "$block" | head -n 8 | cut -c1-320 | sed 's/%/%25/g; s/\r//g' \
+            | while IFS= read -r line; do if [ -n "$line" ]; then echo "::error::$line"; fi; done
+          exit 0
+
+      # The loader jars only, for the *release assets*: those are what a player installs, and a
+      # non-mod jar in a `mods` folder is what makes Fabric refuse the whole folder. `stature-api`
+      # and `stature-common` are what an integrating mod compiles against, so they go to the Maven
+      # below instead, where nothing installs them by accident.
+      #
+      # Named rather than found with `find . -path '*/build/libs/*.jar'`, which also matches
+      # `buildSrc/build/libs/buildSrc.jar` and would pick up the Maven tree under `build/repo`.
+      - name: Collect the release jars
+        run: |
+          set -euo pipefail
+          version='${{ steps.version.outputs.version }}'
+          mkdir -p dist
+          for sub in fabric neoforge; do
+            [ -d "$sub/build/libs" ] || continue
+            find "$sub/build/libs" -maxdepth 1 -type f -name '*.jar' \
+              ! -name '*-sources.jar' ! -name '*-dev.jar' ! -name '*-javadoc.jar' \
+              -exec cp {} dist/ \;
+          done
+          ls -la dist
+          jars=(dist/*.jar)
+          if [ ! -f "${jars[0]}" ]; then
+            echo "::error::no jars were collected"
+            exit 1
+          fi
+          for jar in "${jars[@]}"; do
+            case "$jar" in
+              *"-${version}.jar") ;;
+              *) echo "::error::unexpected jar in the release set: $jar"; exit 1 ;;
+            esac
+          done
+
+      - name: Upload the jars as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: stature-${{ steps.version.outputs.tag }}
+          path: dist/*.jar
+          if-no-files-found: error
+
+      # -- maven.ellipog.dev ----------------------------------------------------------------
+      #
+      # Stature's API for an integrating mod: `stature-api` is the stable surface, and the other
+      # three modules go up too so an integrating mod's dev run can resolve the loader jars.
+      - name: Publish the Maven tree
+        run: ./gradlew publishToLocalRepo --console=plain
+
+      - name: Upload it to maven.ellipog.dev
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          # rclone was installed by the credentials check above. The credentials are trimmed for the
+          # same reason they are there: a trailing space in a pasted secret is an invalid URI.
+          export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$(printf '%s' "${RCLONE_CONFIG_R2_ACCESS_KEY_ID:-}" | tr -d '[:space:]')"
+          export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$(printf '%s' "${RCLONE_CONFIG_R2_SECRET_ACCESS_KEY:-}" | tr -d '[:space:]')"
+          export RCLONE_CONFIG_R2_ENDPOINT="$(printf '%s' "${RCLONE_CONFIG_R2_ENDPOINT:-}" | tr -d '[:space:]')"
+          #
+          # `copy`, never `sync`. Sync deletes whatever is at the destination and is not in the
+          # source, which here is every version ever published by every repo, because they all
+          # publish into one bucket.
+          #
+          # A published version can never change, so those files are cached for a year. The
+          # `maven-metadata.xml` beside them *does* change (it gains a version on every release), so
+          # it is uploaded separately, with a short life, and excluded from the long one.
+          upload() {
+            local out
+            # `--s3-no-check-bucket` is not optional: the token is scoped to one bucket's objects,
+            # so rclone's create-the-bucket-if-missing check answers "CreateBucket ... AccessDenied".
+            if ! out="$(rclone copy build/repo R2:ellipog-maven --s3-no-check-bucket "$@" -v 2>&1)"; then
+              local escaped
+              escaped="$(printf '%s' "$out" | tail -c 2000 | sed 's/%/%25/g; s/\r//g' | awk '{ printf "%s%%0A", $0 }')"
+              echo "::error::rclone copy failed: ${escaped}"
+              exit 1
+            fi
+            echo "$out" | tail -n 5
+          }
+          upload --exclude "maven-metadata.xml*" \
+            --header-upload "Cache-Control: public, max-age=31536000, immutable" \
+            --no-traverse
+          upload --include "maven-metadata.xml*" \
+            --header-upload "Cache-Control: public, max-age=300" \
+            --no-traverse
+
+      # An upload reporting success and the artifact being *fetchable* are two different claims, and
+      # only the second one matters to the mod that is about to depend on it.
+      - name: Check it is actually being served
+        run: |
+          set -euo pipefail
+          version='${{ steps.version.outputs.version }}'
+          mc='${{ steps.version.outputs.minecraft_version }}'
+          url="https://maven.ellipog.dev/dev/ellipog/stature-api-${mc}/${version}/stature-api-${mc}-${version}.pom"
+          for attempt in 1 2 3 4 5; do
+            if curl -sf -o /dev/null --max-time 30 "$url"; then
+              echo "served: $url"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$url is not being served after the upload"
+          exit 1
+
+      - name: Publish the GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          token: ${{ github.token }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: dist/*.jar
+          body: |
+            Install `stature-fabric-*.jar` on Fabric (with Fabric API), or `stature-neoforge-*.jar`
+            on NeoForge.
+
+            **Armature is required on both loaders**: install it alongside Stature; the loader names
+            it if it is missing.

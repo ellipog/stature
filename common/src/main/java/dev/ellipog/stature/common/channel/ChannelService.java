@@ -469,7 +469,32 @@ public final class ChannelService {
 
     /** Saves overrides only: easing progress is transient, targets travel. */
     public static void save(LivingEntity entity, ValueOutput output) {
-        ChannelSaveCodec.save(((StatureScale) entity).stature$channelOverrides(), output);
+        ChannelSaveCodec.save(settledOverrides((StatureScale) entity), output);
+    }
+
+    /**
+     * The overrides as they will be once every ease lands: a channel mid-ease reads as its target.
+     *
+     * <p>The live map holds the eased value of the current tick, which is what the attributes and
+     * the client want. A save, a respawn copy and a frame's ownership check want where the value
+     * is going instead, or stopping a second into an ease freezes an in-between number for good.
+     */
+    public static Map<String, Float> settledOverrides(StatureScale duck) {
+        Map<String, ChannelTransition> transitions = duck.stature$channelTransitions();
+        if (transitions.isEmpty()) {
+            return duck.stature$channelOverrides();
+        }
+        Map<String, Float> settled = new LinkedHashMap<>(duck.stature$channelOverrides());
+        for (Map.Entry<String, ChannelTransition> entry : transitions.entrySet()) {
+            settled.put(entry.getKey(), entry.getValue().target());
+        }
+        return settled;
+    }
+
+    /** One channel's settled override, or null when it has none. See {@link #settledOverrides}. */
+    public static Float settledOverride(StatureScale duck, String id) {
+        ChannelTransition transition = duck.stature$channelTransitions().get(id);
+        return transition != null ? Float.valueOf(transition.target()) : duck.stature$channelOverrides().get(id);
     }
 
     private static float resolvedValue(LivingEntity entity, ChannelSpec spec) {

@@ -70,19 +70,28 @@ public final class ProjectileScaling {
         }
     }
 
-    /** Restores a saved factor after the owner has been read back. */
+    /**
+     * Restores a saved factor, before the owner is read back.
+     *
+     * <p>Runs at the head of {@code readAdditionalSaveData}, whose first line is
+     * {@code setOwner}. Every loaded projectile counts as already scaled, at 1 when nothing was
+     * saved: it was fired before this save, so its snapshot was taken then (or it was fired
+     * vanilla). Without that, the owner read back on a chunk reload or a dimension change would
+     * take a fresh snapshot and multiply the saved motion, which already carries the boost, a
+     * second time.
+     */
     public static void load(Projectile projectile, ValueInput input) {
         StatureProjectile duck = (StatureProjectile) projectile;
         float saved = input.getFloatOr(KEY_FACTOR, 1.0F);
         if (!(saved > 0.0F) || !Float.isFinite(saved)) {
-            return;
-        }
-        if (saved == 1.0F && !input.getBooleanOr(KEY_SPEED_APPLIED, false)) {
-            return;
+            saved = 1.0F;
         }
         duck.stature$setProjectileScale(saved);
         if (input.getBooleanOr(KEY_SPEED_APPLIED, false)) {
             duck.stature$markProjectileSpeedApplied();
+        }
+        if (saved == 1.0F) {
+            return;
         }
         projectile.refreshDimensions();
         if (!projectile.level().isClientSide()) {

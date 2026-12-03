@@ -45,7 +45,7 @@ unless they use the same namespace.
 | `regions` | array | [[hurt-region|hurt regions]], each `{ "part", "multiplier", "tag" }` |
 | `channels` | object | Channel ids mapped to numeric overrides, exactly as `/stature channel` sets them |
 | `thresholds` | object | Per-frame `micro` and `macro` edges plus any threshold flag overrides |
-| `first_person_arms` | boolean | When true, the first-person hands stay vanilla. When absent or false, part factors reach the first-person arms |
+| `vanilla_first_person_arms` | boolean | When true, the first-person hands stay vanilla. Default false: part factors reach the first-person arms |
 | `comment` | string | Ignored. A note for the pack author |
 | `$schema` | string | Ignored. A schema pointer for an editor |
 

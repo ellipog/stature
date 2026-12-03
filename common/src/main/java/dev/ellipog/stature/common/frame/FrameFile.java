@@ -32,7 +32,7 @@ public record FrameFile(
         Float thresholdMicro,
         Float thresholdMacro,
         Map<String, Boolean> thresholdFlags,
-        Boolean firstPersonArms) {
+        boolean vanillaFirstPersonArms) {
 
     public FrameFile {
         entities = List.copyOf(entities);

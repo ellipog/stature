@@ -1,0 +1,8 @@
+{
+    "comment": "StatureTour R6: a long right arm in third person, vanilla hands in first person.",
+    "size": [0.6, 1.8],
+    "parts": {
+        "arm.right": [1.0, 2.0, 1.0]
+    },
+    "vanilla_first_person_arms": true
+}

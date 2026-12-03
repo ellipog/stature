@@ -153,10 +153,19 @@ public final class Thresholds {
     }
 
     private static boolean isFragile(BlockState state) {
-        if (state.is(BlockTags.LEAVES) || state.is(BlockTags.CROPS) || state.is(GLASS_PANES)) {
-            return true;
-        }
-        return state.getBlock() == Blocks.GLASS_PANE || state.getBlock() instanceof StainedGlassPaneBlock;
+        return state.is(BlockTags.LEAVES) || state.is(BlockTags.CROPS) || isGlassPane(state);
+    }
+
+    /**
+     * Whether this block is a glass pane: vanilla's, or a mod's that joins the common tag.
+     *
+     * <p>A pane is a window, so it stays solid to a micro entity, and it is fragile under a macro
+     * one. The class checks cover vanilla when no mod loads the common tag.
+     */
+    public static boolean isGlassPane(BlockState state) {
+        return state.is(GLASS_PANES)
+                || state.getBlock() == Blocks.GLASS_PANE
+                || state.getBlock() instanceof StainedGlassPaneBlock;
     }
 
     /**

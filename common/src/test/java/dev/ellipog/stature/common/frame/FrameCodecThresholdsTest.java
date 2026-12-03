@@ -1,6 +1,7 @@
 package dev.ellipog.stature.common.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -48,22 +49,22 @@ class FrameCodecThresholdsTest {
     }
 
     @Test
-    void firstPersonArmsDefaultsToUnset() throws Exception {
-        assertNull(parse("{\"size\": [1.0, 1.0]}").firstPersonArms());
+    void vanillaFirstPersonArmsDefaultsToFalse() throws Exception {
+        assertFalse(parse("{\"size\": [1.0, 1.0]}").vanillaFirstPersonArms());
     }
 
     @Test
-    void firstPersonArmsParses() throws Exception {
-        assertEquals(Boolean.FALSE,
-                parse("{\"size\": [1.0, 1.0], \"first_person_arms\": false}").firstPersonArms());
-        assertEquals(Boolean.TRUE,
-                parse("{\"size\": [1.0, 1.0], \"first_person_arms\": true}").firstPersonArms());
+    void vanillaFirstPersonArmsParses() throws Exception {
+        assertFalse(parse("{\"size\": [1.0, 1.0], \"vanilla_first_person_arms\": false}")
+                .vanillaFirstPersonArms());
+        assertTrue(parse("{\"size\": [1.0, 1.0], \"vanilla_first_person_arms\": true}")
+                .vanillaFirstPersonArms());
     }
 
     @Test
-    void nonBooleanFirstPersonArmsFailsTheFile() {
+    void nonBooleanVanillaFirstPersonArmsFailsTheFile() {
         assertThrows(FrameFormatException.class,
-                () -> parse("{\"size\": [1.0, 1.0], \"first_person_arms\": \"sometimes\"}"));
+                () -> parse("{\"size\": [1.0, 1.0], \"vanilla_first_person_arms\": \"sometimes\"}"));
     }
 
     @Test

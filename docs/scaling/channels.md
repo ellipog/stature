@@ -171,8 +171,9 @@ multiplier itself. A negative or non-finite override degrades to neutral rather 
 physics. `knockback_received` and `knockback_dealt` are read at the game's knockback funnels, so
 enchantments and knockback resistance still apply underneath.
 
-For the five physical extras, the override is the factor itself. The global strength multiplier
-applies only to the followed value, not to an explicit override; the config min/max clamp applies
+For the five physical extras, the override is the factor itself. The global strength is a power
+on the followed value (1 follows, 0 is vanilla, and a 1x entity is unchanged at any strength) and
+applies only to that, not to an explicit override; the config min/max clamp applies
 to both, because it is a hitbox and explosion safety bound. A disabled channel returns exactly
 1.0 even if an override is stored, and the override survives for when it is re-enabled.
 
@@ -202,6 +203,12 @@ it here would square the effect. `name_tag_distance` and `below_name_distance` a
 different reason: making them follow would leave a small entity's name visible only across a tiny
 distance, which is a stealth design rather than a size rule. `shadow` is off because vanilla
 already scales the shadow with the entity, so the channel only bends it further.
+
+The distance a shadow fades over follows the scale without a channel. Vanilla fades every shadow
+out 16 blocks from the camera, whatever the entity's size, which would leave a 31-block giant with
+no shadow from anywhere far enough back to see all of it. Above 1x, Stature measures that distance
+in the entity's own size, so a shadow lasts to 16 blocks times the scale: 128 blocks at 8x. Below
+1x the fade stays vanilla's.
 
 ## Frames and channels
 

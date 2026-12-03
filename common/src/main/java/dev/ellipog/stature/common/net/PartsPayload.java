@@ -22,7 +22,11 @@ import net.minecraft.resources.Identifier;
 public record PartsPayload(int entityId, Map<String, ScaleAxes> parts, boolean firstPersonVanilla)
         implements CustomPacketPayload {
 
-    static final int MAX_ENTRIES = 32;
+    /**
+     * The most part factors one entity can carry. The server holds every write path to this, so
+     * a decode past it is a corrupt packet rather than a big silhouette.
+     */
+    public static final int MAX_ENTRIES = 32;
 
     public static final CustomPacketPayload.Type<PartsPayload> TYPE =
             new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(Stature.MOD_ID, "parts"));

@@ -4,6 +4,7 @@ import dev.ellipog.stature.api.Easing;
 import dev.ellipog.stature.api.ScaleAxes;
 import dev.ellipog.stature.api.ScaleLimits;
 import dev.ellipog.stature.api.ScaleState;
+import dev.ellipog.stature.api.ScaleTransition;
 import dev.ellipog.stature.common.api.StatureEvents;
 import dev.ellipog.stature.common.channel.ChannelService;
 import dev.ellipog.stature.common.net.StaturePackets;
@@ -19,6 +20,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Sizing an entity: the uniform scale, the box's shape, and the attributes that travel with them
@@ -85,6 +87,48 @@ public final class ScaleService {
         AttributeInstance instance = entity.getAttribute(Attributes.SCALE);
         float scale = instance == null ? 1.0F : (float) instance.getBaseValue();
         return new ScaleState(ScaleLimits.clamp(scale), ((StatureScale) entity).stature$axes());
+    }
+
+    /**
+     * The size the entity is heading for: an ease's target while one runs, else where it is.
+     *
+     * <p>What a save and a respawn carry. Easing progress never travels, so neither may a value it
+     * happened to pass through: a player who logs out a second into a ten-second grow must come
+     * back at the size they asked for, not frozen a tenth of the way there.
+     */
+    public static ScaleState settledState(LivingEntity entity) {
+        ScaleTransition transition = ((StatureScale) entity).stature$transition();
+        return transition.isDone() ? stateOf(entity) : transition.target();
+    }
+
+    /**
+     * Lands a carried size on a player that respawn is rebuilding, and runs the displacement
+     * search on its first tick instead of now.
+     *
+     * <p>Vanilla builds the new player, calls {@code restoreFrom}, and only then moves it to the
+     * respawn point, so a search here would test the blocks around wherever the object was built
+     * and could teleport it from there. Instant, because this is a restoration rather than a
+     * change.
+     */
+    public static void restore(LivingEntity entity, ScaleState state, StatureEvents.Cause cause) {
+        StatureScale duck = (StatureScale) entity;
+        duck.stature$setScaleCause(cause);
+        // Not stature$setTarget: with no ticks that lands at once with the search included. The
+        // player is brand new, so there is no transition to replace; the next read starts one at
+        // the restored size.
+        apply(entity, clamped(state), false, cause);
+        duck.stature$setDisplacementPending(true);
+    }
+
+    /**
+     * The displacement search for a size that landed before the entity stood where it lives.
+     * The box counts as grown from nothing, so any overlap with a block is searched.
+     */
+    public static void settle(LivingEntity entity) {
+        if (!entity.level().isClientSide()) {
+            Vec3 at = entity.position();
+            displace(entity, new AABB(at, at));
+        }
     }
 
     /**

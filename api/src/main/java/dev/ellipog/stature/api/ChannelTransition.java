@@ -54,8 +54,15 @@ public final class ChannelTransition {
         if (this.ticks <= 0 || this.elapsed >= this.ticks) {
             return this.target;
         }
-        return (float) (this.start
+        float value = (float) (this.start
                 + (this.target - this.start) * this.easing.apply((double) this.elapsed / this.ticks));
+        if (this.start > 0.0F && this.target > 0.0F) {
+            // Elastic and back easings overshoot. A multiplier easing between two positive values
+            // must stay positive on the way: a model shrinking from 1000 to 1 would otherwise pass
+            // -248 and draw inside out. Same floor as ScaleAxes.lerp.
+            return Math.max(Math.min(ScaleLimits.MIN, Math.min(this.start, this.target)), value);
+        }
+        return value;
     }
 
     /**

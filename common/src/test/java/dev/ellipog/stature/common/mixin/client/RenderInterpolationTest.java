@@ -35,6 +35,28 @@ class RenderInterpolationTest {
     }
 
     @Test
+    void theFirstTickSeedsBothSamples() {
+        // A giant coming into view must not grow out of the 1x default over its first tick.
+        RenderSampler sampler = new RenderSampler();
+        assertFalse(sampler.seeded());
+        sampler.tick(16.0F, SHAPED);
+
+        assertTrue(sampler.seeded());
+        assertEquals(16.0F, sampler.scale(0.0F), DELTA);
+        assertEquals(16.0F, sampler.scale(0.5F), DELTA);
+        assertEquals(SHAPED, sampler.axes(0.0F));
+    }
+
+    @Test
+    void aSteadyShapeIsReturnedAsIs() {
+        RenderSampler sampler = new RenderSampler();
+        sampler.tick(2.0F, SHAPED);
+        sampler.tick(2.0F, SHAPED);
+
+        assertTrue(sampler.axes(0.5F) == SHAPED, "a steady shape allocated a blend");
+    }
+
+    @Test
     void aFrameBlendsHalfwayBetweenTwoTicks() {
         RenderSampler sampler = new RenderSampler();
         sampler.tick(1.0F, ScaleAxes.UNIFORM);

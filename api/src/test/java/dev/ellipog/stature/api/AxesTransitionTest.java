@@ -33,6 +33,19 @@ class AxesTransitionTest {
     }
 
     @Test
+    void anElasticShrinkNeverOvershootsThroughZero() {
+        // Elastic reaches 1.25 a tenth of the way in: 1 + (0.2 - 1) * 1.25 is exactly zero, and a
+        // fairy frame's 0.25 width goes negative a tick later. Every tick must still be a size.
+        ScaleAxes tiny = new ScaleAxes(0.2F, 0.25F, 0.15F);
+        AxesTransition transition = AxesTransition.between(FROM, tiny, 20, Easing.ELASTIC);
+        while (!transition.isDone()) {
+            ScaleAxes axes = transition.advance();
+            assertTrue(axes.width() > 0.0F && axes.height() > 0.0F && axes.depth() > 0.0F, axes.toString());
+        }
+        assertEquals(tiny, transition.factors());
+    }
+
+    @Test
     void tickingPastTheEndStaysOnTheTarget() {
         AxesTransition transition = AxesTransition.between(FROM, TO, 1, Easing.LINEAR);
         transition.advance();

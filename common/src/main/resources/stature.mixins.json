@@ -14,7 +14,6 @@
         "LivingEntityMixin",
         "LootDropScaleMixin",
         "PlayerMixin",
-        "PorousBlocksMixin",
         "ProjectileMixin",
         "RidingOffsetMixin",
         "ServerPlayerMixin"
@@ -24,11 +23,13 @@
         "client.CameraMixin",
         "client.EntityRenderDispatcherMixin",
         "client.EntityRendererCullingMixin",
+        "client.EntityRendererShadowMixin",
         "client.EntityRenderStateMixin",
         "client.GameRendererMixin",
         "client.ItemInHandLayerMixin",
         "client.LivingEntityRendererMixin",
         "client.LivingEntityRenderStateMixin",
+        "client.LocalPlayerMixin",
         "client.ModelFeatureRendererMixin",
         "client.ModelPartMixin"
     ],

@@ -19,9 +19,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *
  * <p>Vanilla applies each part's own scale factors at the tail of this same method, so landing
  * after it composes instead of replacing: pack-defined part scales, baby offsets and anything a
- * future version adds keep working underneath. Armor, elytra and held layers follow for free
- * because they traverse the same nodes, which is exactly why the seam is here rather than in any
- * one renderer.
+ * future version adds keep working underneath. Armor and held layers follow for free because
+ * they traverse the same nodes, which is exactly why the seam is here rather than in any one
+ * renderer. The elytra is the exception: its own model hangs the wings off the root, with no
+ * {@code body} for a torso factor to find.
  *
  * <p>Two scopes feed it. The prepare scope covers the body and everything submitted with a state;
  * the submit scope covers layers that pose parts during {@code submit}, when the prepare scope

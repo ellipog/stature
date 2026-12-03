@@ -285,8 +285,8 @@ public final class FrameService {
      *
      * <p>Shared by {@code /stature reload} and the vanilla {@code /reload} listener, so a
      * datapack edit reaches entities the same way through both. The entity re-evaluation
-     * stays with the caller: the command runs it inline, the listener schedules it on
-     * the server thread after the barrier.
+     * stays with the caller: the command runs it inline, and a {@code /reload} runs it once
+     * the reload has finished and the new tags are bound.
      *
      * @return how many frames loaded, which is what the command and the log both report
      */
@@ -360,7 +360,7 @@ public final class FrameService {
     public static void refreshFirstPerson(LivingEntity entity) {
         StatureScale duck = (StatureScale) entity;
         FrameFile file = frameFileOf(entity);
-        boolean vanilla = file != null && file.firstPersonArms() != null && file.firstPersonArms();
+        boolean vanilla = file != null && file.vanillaFirstPersonArms();
         duck.stature$setFirstPersonVanilla(vanilla);
     }
 
@@ -390,7 +390,7 @@ public final class FrameService {
             Map<String, Float> oldChannels = Map.copyOf(duck.stature$frameChannelValues());
             for (Map.Entry<String, Float> old : oldChannels.entrySet()) {
                 if (!file.channels().containsKey(old.getKey())
-                        && Objects.equals(duck.stature$channelOverrides().get(old.getKey()), old.getValue())) {
+                        && Objects.equals(ChannelService.settledOverride(duck, old.getKey()), old.getValue())) {
                     ChannelService.resetChannel(entity, old.getKey(), cause);
                 }
             }
@@ -404,8 +404,7 @@ public final class FrameService {
             duck.stature$setFrameSource(source);
             duck.stature$setEyeHeight(
                     frame.hasEyeHeight() ? frame.eyeHeight() : StatureScale.NO_EYE_HEIGHT);
-            duck.stature$setFirstPersonVanilla(
-                    file.firstPersonArms() != null && file.firstPersonArms());
+            duck.stature$setFirstPersonVanilla(file.vanillaFirstPersonArms());
             duck.stature$partFactors().clear();
             duck.stature$partFactors().putAll(parts);
             duck.stature$partTransitions().clear();
@@ -454,6 +453,11 @@ public final class FrameService {
                 continue;
             }
             for (String path : paths) {
+                if (!resolved.containsKey(path) && resolved.size() >= PartService.MAX_PARTS) {
+                    LOG.warn("frame {} sets more than {} parts; skipping \"{}\" and the rest",
+                            file.id(), PartService.MAX_PARTS, path);
+                    return resolved;
+                }
                 resolved.put(path, factors);
             }
         }
@@ -470,8 +474,10 @@ public final class FrameService {
         StatureScale duck = (StatureScale) entity;
         Map<String, Float> owned = Map.copyOf(duck.stature$frameChannelValues());
         for (Map.Entry<String, Float> entry : owned.entrySet()) {
+            // Settled, not live: mid-ease the live value is this tick's in-between number, which
+            // never equals the frame's, and the override would outlive the frame that set it.
             if (Objects.equals(
-                    duck.stature$channelOverrides().get(entry.getKey()), entry.getValue())) {
+                    ChannelService.settledOverride(duck, entry.getKey()), entry.getValue())) {
                 ChannelService.resetChannel(entity, entry.getKey(), cause);
             }
         }
