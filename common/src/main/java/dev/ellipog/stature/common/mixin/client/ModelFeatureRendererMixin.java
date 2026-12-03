@@ -47,8 +47,10 @@ public abstract class ModelFeatureRendererMixin {
             return;
         }
 
+        // Silent: this sees layer models too, and the submit hook already warned for the entity's
+        // own model.
         Map<ModelPart, ScaleAxes> resolved = PartPoseScope.resolveNodes(
-                submit.model().getClass().getSimpleName(), submit.model().root(), factors);
+                submit.model().getClass().getSimpleName(), submit.model().root(), factors, false);
         if (!resolved.isEmpty()) {
             PartPoseScope.setCurrent(resolved);
         }

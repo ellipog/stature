@@ -30,7 +30,7 @@ public abstract class GameRendererMixin {
             at = @At("TAIL"))
     private void stature$shakeCamera(CameraRenderState cameraState, PoseStack poseStack, CallbackInfo info) {
         float trauma = CameraTrauma.sample();
-        if (trauma < 0.01F) {
+        if (trauma < CameraTrauma.VISIBLE_TRAUMA) {
             return;
         }
         double time = System.nanoTime() / 1.0E9;

@@ -1,6 +1,5 @@
 package dev.ellipog.stature.common.mixin;
 
-import dev.ellipog.stature.api.Easing;
 import dev.ellipog.stature.api.ScaleState;
 import dev.ellipog.stature.common.ScaleService;
 import dev.ellipog.stature.common.StatureScale;
@@ -8,6 +7,7 @@ import dev.ellipog.stature.common.api.StatureEvents;
 import dev.ellipog.stature.common.channel.ChannelService;
 import dev.ellipog.stature.common.frame.FrameService;
 import dev.ellipog.stature.common.frame.FrameSource;
+import dev.ellipog.stature.common.parts.PartService;
 
 import net.minecraft.server.level.ServerPlayer;
 
@@ -40,7 +40,9 @@ public abstract class ServerPlayerMixin {
 
         ServerPlayer self = (ServerPlayer) (Object) this;
         StatureScale duck = (StatureScale) self;
-        ScaleState oldState = ScaleService.stateOf(oldPlayer);
+        // Settled values throughout: a death or an End exit mid-ease carries where the ease was
+        // going, the same rule a save follows, since the copy never resumes a glide either.
+        ScaleState oldState = ScaleService.settledState(oldPlayer);
 
         duck.stature$setFrame(oldDuck.stature$frame());
         duck.stature$setEyeHeight(oldDuck.stature$eyeHeight());
@@ -53,16 +55,22 @@ public abstract class ServerPlayerMixin {
         // Part factors travel with the surviving sources below; anything else re-resolves its
         // frame on first tick, which re-applies its parts. Transitions never travel.
         duck.stature$partFactors().clear();
-        duck.stature$partFactors().putAll(oldDuck.stature$partFactors());
+        duck.stature$partFactors().putAll(PartService.settledFactors(oldDuck));
         // Channel overrides travel the same way, and their attribute effects re-derive at
         // once: without this the map would arrive (through the sync below) with vanilla
         // numbers underneath it.
         duck.stature$channelOverrides().clear();
-        duck.stature$channelOverrides().putAll(oldDuck.stature$channelOverrides());
+        duck.stature$channelOverrides().putAll(ChannelService.settledOverrides(oldDuck));
+        // Which of those a frame owns travels too, or a later frame clear or swap could never
+        // tell them from an operator's and would leave them behind.
+        duck.stature$frameChannelValues().clear();
+        duck.stature$frameChannelValues().putAll(oldDuck.stature$frameChannelValues());
         ChannelService.applyAttributes(self);
-        // Instant and linear: this is a restoration, not a change, so there is nothing to ease.
-        // The apply broadcasts, which unknown-id receivers drop and tracking then repeats.
-        ScaleService.setSize(self, oldState, 0, Easing.LINEAR, StatureEvents.Cause.LOAD);
+        // Instant: this is a restoration, not a change, so there is nothing to ease. The apply
+        // broadcasts, which unknown-id receivers drop and tracking then repeats. The displacement
+        // search waits for the first tick: vanilla moves the new player to the respawn point only
+        // after this method returns.
+        ScaleService.restore(self, oldState, StatureEvents.Cause.LOAD);
         duck.stature$setNeedsSync(true);
     }
 }

@@ -79,6 +79,19 @@ class RenderMixinContractTest {
     }
 
     @Test
+    void shadowFadeReadsTheCameraDistanceInExtractShadow() throws Exception {
+        var method = net.minecraft.client.renderer.entity.EntityRenderer.class.getDeclaredMethod(
+                "extractShadow",
+                net.minecraft.client.renderer.entity.state.EntityRenderState.class,
+                net.minecraft.client.Minecraft.class,
+                net.minecraft.world.level.Level.class);
+        assertEquals(void.class, method.getReturnType());
+        var field = net.minecraft.client.renderer.entity.state.EntityRenderState.class
+                .getDeclaredField("distanceToCameraSq");
+        assertEquals(double.class, field.getType());
+    }
+
+    @Test
     void heldItemsSubmitPerArm() throws Exception {
         var method = net.minecraft.client.renderer.entity.layers.ItemInHandLayer.class.getDeclaredMethod(
                 "submitArmWithItem",

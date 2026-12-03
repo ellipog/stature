@@ -3,18 +3,13 @@ package dev.ellipog.stature.neoforge;
 import dev.ellipog.armature.api.ArmatureApi;
 import dev.ellipog.armature.api.net.ArmatureNetwork;
 import dev.ellipog.stature.api.Stature;
-import dev.ellipog.stature.common.ScaleService;
 import dev.ellipog.stature.common.StatureConfig;
 import dev.ellipog.stature.common.StatureProjectile;
-import dev.ellipog.stature.common.StatureScale;
-import dev.ellipog.stature.common.channel.ChannelService;
 import dev.ellipog.stature.common.command.StatureCommands;
 import dev.ellipog.stature.common.command.StatureEntitySelectors;
-import dev.ellipog.stature.common.frame.FrameService;
 import dev.ellipog.stature.common.frame.StatureDataReload;
 import dev.ellipog.stature.common.frame.StatureFrames;
 import dev.ellipog.stature.common.net.StaturePackets;
-import dev.ellipog.stature.common.parts.PartService;
 import dev.ellipog.stature.common.parts.RigRegistry;
 
 import net.minecraft.server.level.ServerPlayer;
@@ -25,6 +20,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddServerReloadListenersEvent;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
@@ -74,6 +70,15 @@ public final class StatureNeoForge {
         // exist either way.
         NeoForge.EVENT_BUS.addListener((AddServerReloadListenersEvent event) ->
                 event.addListener(StatureDataReload.ID, StatureDataReload.listener()));
+        // The listener reads and installs frames; entities move once the reload has finished,
+        // because only then are the reloaded entity tags bound. A datapack sync with no player
+        // is exactly that point: it fires once per successful /reload, after the new tags,
+        // and never at startup (a joining player brings their own sync, with a player).
+        NeoForge.EVENT_BUS.addListener((OnDatapackSyncEvent event) -> {
+            if (event.getPlayer() == null) {
+                StatureDataReload.afterReload(event.getPlayerList().getServer());
+            }
+        });
 
         // A viewer who arrives after the shape was set has never been told it.
         NeoForge.EVENT_BUS.addListener((PlayerEvent.StartTracking event) -> {
@@ -90,23 +95,13 @@ public final class StatureNeoForge {
                 return;
             }
             if (event.getTarget() instanceof LivingEntity living) {
-                StaturePackets.sendTo(player, living, ScaleService.stateOf(living));
-                if (ChannelService.hasSyncedState(living)) {
-                    StaturePackets.sendTo(player, living, ChannelService.syncMap(living));
-                }
-                if (PartService.hasParts(living) || ((StatureScale) living).stature$firstPersonVanilla()) {
-                    StaturePackets.sendPartsTo(player, living, PartService.syncMap(living));
-                }
-                if (FrameService.frameOf(living) != null) {
-                    StatureConfig.sendThresholds(player, living);
-                }
+                StaturePackets.sendTrackedState(player, living);
             }
         });
 
         // Frames are data, so they are read once the server's packs are: a datapack's own frames are
         // not available before that, and /stature reload re-reads them after a pack change.
         NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) -> {
-            StatureDataReload.setServer(event.getServer());
             StatureFrames.load(event.getServer().getResourceManager());
             RigRegistry.instance().load(event.getServer().getResourceManager());
             StatureConfig.load(ArmatureApi.platform().configDir());

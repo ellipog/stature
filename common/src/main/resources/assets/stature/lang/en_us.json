@@ -49,6 +49,7 @@
     "stature.command.part.reset.all.success": "Reset every part on %s to vanilla",
     "stature.command.part.unknown": "No part or group named %s on that rig (raw dot paths type blind)",
     "stature.command.part.badvalue": "Part factors must be positive finite numbers",
+    "stature.command.part.toomany": "%s already carries the most part factors an entity can (%s); reset some first",
     "stature.command.part.list": "%s parts: %s",
     "stature.command.part.list.empty": "%s has no part factors",
     "argument.entity.options.stature.scale.description": "Stature scale, as a range",

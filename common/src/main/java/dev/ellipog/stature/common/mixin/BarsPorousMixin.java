@@ -4,10 +4,7 @@ import dev.ellipog.stature.common.Thresholds;
 
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CrossCollisionBlock;
-import net.minecraft.world.level.block.StainedGlassPaneBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.EntityCollisionContext;
@@ -22,9 +19,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Bars' half of porous traversal: they decide collision in the override, which never
- * calls the base implementation, so the base-level mixin cannot see them. Panes stay
- * solid on purpose, a window is a wall even to something small.
+ * Lets micro entities slip through fences and bars (plan §14.3).
+ *
+ * <p>Both are cross-collision blocks, which decide collision in this override and never call the
+ * base implementation, so this one hook covers them and their modded subclasses. Pathfinding reads
+ * the same shapes through the same entity context, so micro mobs route through fences instead of
+ * around them. Glass panes share the class and stay solid on purpose: a window is a wall even to
+ * something small. Walls are a different class and stay solid too.
  */
 @Mixin(CrossCollisionBlock.class)
 public abstract class BarsPorousMixin {
@@ -36,13 +37,11 @@ public abstract class BarsPorousMixin {
     private void stature$letMicrosThrough(
             BlockState state, BlockGetter level, BlockPos pos, CollisionContext context,
             CallbackInfoReturnable<VoxelShape> cir) {
-        Block self = (Block) (Object) this;
-        if (self == Blocks.GLASS_PANE || self instanceof StainedGlassPaneBlock) {
-            return;
-        }
+        // Cheapest test first: almost every query comes from something that is not micro.
         if (context instanceof EntityCollisionContext collision
                 && collision.getEntity() instanceof LivingEntity living
-                && Thresholds.canPassThrough(living)) {
+                && Thresholds.canPassThrough(living)
+                && !Thresholds.isGlassPane(state)) {
             cir.setReturnValue(Shapes.empty());
         }
     }

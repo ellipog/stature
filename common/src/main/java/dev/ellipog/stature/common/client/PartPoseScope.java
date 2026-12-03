@@ -71,17 +71,21 @@ public final class PartPoseScope {
      * Walks path-keyed factors down from a model root into nodes.
      *
      * <p>Shared by the prepare hook and the submit hook, because both resolve the same map and
-     * only differ in where the model comes from. A path the model does not have is warned once and
-     * skipped: a quadruped has no arms, and a kin file must not fail over it.
+     * only differ in where the model comes from. A path the model does not have is skipped: a
+     * quadruped has no arms, and a kin file must not fail over it.
+     *
+     * <p>{@code warn} is for the entity's own model only. The prepare hook also sees every layer
+     * model drawn with the entity, and those are partial by design: the elytra has wings and no
+     * {@code body}, so warning there would report a correct pack as broken on every armour piece.
      */
     public static Map<ModelPart, ScaleAxes> resolveNodes(
-            String modelName, ModelPart root, Map<String, ScaleAxes> factors) {
+            String modelName, ModelPart root, Map<String, ScaleAxes> factors, boolean warn) {
         Map<ModelPart, ScaleAxes> resolved = new IdentityHashMap<>();
         for (Map.Entry<String, ScaleAxes> entry : factors.entrySet()) {
             ModelPart node = walk(root, entry.getKey());
             if (node == null) {
                 String key = modelName + "/" + entry.getKey();
-                if (WARNED.add(key)) {
+                if (warn && WARNED.add(key)) {
                     LOG.warn("part path \"{}\" is not on a {}; ignoring it", entry.getKey(), modelName);
                 }
                 continue;

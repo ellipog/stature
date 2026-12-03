@@ -18,6 +18,16 @@ class ChannelTransitionTest {
     }
 
     @Test
+    void anElasticDropBetweenPositiveValuesStaysPositive() {
+        ChannelTransition transition = ChannelTransition.between(1000.0F, 1.0F, 20, Easing.ELASTIC);
+        while (!transition.isDone()) {
+            float value = transition.advance();
+            assertTrue(value > 0.0F, "eased to " + value);
+        }
+        assertEquals(1.0F, transition.value(), DELTA);
+    }
+
+    @Test
     void linearWalksTheWholeWay() {
         ChannelTransition transition = ChannelTransition.between(1.0F, 3.0F, 4, Easing.LINEAR);
         assertFalse(transition.isDone());

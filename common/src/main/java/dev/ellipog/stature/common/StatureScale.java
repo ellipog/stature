@@ -173,6 +173,17 @@ public interface StatureScale {
     void stature$setDisplacementHurt(boolean hurt);
 
     /**
+     * Whether the displacement search still owes this entity a run, on its next server tick.
+     *
+     * <p>Set when a size lands somewhere the search cannot see yet: respawn rebuilds the player
+     * before it is moved to the respawn point, so a search inside {@code restoreFrom} would test
+     * the blocks around wherever the new object happened to be built.
+     */
+    boolean stature$displacementPending();
+
+    void stature$setDisplacementPending(boolean pending);
+
+    /**
      * This entity's per-frame render history, client-side only.
      *
      * <p>A fresh render state every frame means the state cannot remember the last tick, so

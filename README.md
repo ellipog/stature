@@ -5,8 +5,9 @@ scale, its per-axis box shape and its per-part silhouette; channels decide what 
 size, and the server owns every number the client draws. It is a lean replacement for Pehkui, built
 for packs and for other mods to build on.
 
-**Seen by tests, not yet by eyes:** the per-axis drawing path; [TESTING.md](TESTING.md) has the
-manual checklist.
+**Photographed, not yet signed off:** a scripted Fabric client tour photographs every row of the
+[TESTING.md](TESTING.md) checklist. NeoForge's drawing and a real two-client session still need a
+person.
 
 ## Install
 
@@ -16,7 +17,7 @@ manual checklist.
 | Java | 25 |
 | Fabric | Fabric Loader 0.19.5+ with Fabric API 0.162.0+26.3 |
 | NeoForge | 26.3.0.76+ |
-| Armature | 1.1.0 or newer, required on both sides |
+| Armature | 1.2.0 or newer, required on both sides |
 | Sides | client and server |
 
 Put the matching Fabric or NeoForge Stature jar and the matching Armature jar in `mods/` on both
@@ -35,9 +36,10 @@ On Unix, `./gradlew build`. JDK 25 is required. The wrapper's daemon JVM is decl
 `gradle/gradle-daemon-jvm.properties` (Gradle's daemon JVM criteria), so an installed JDK 25 is
 found rather than a machine path being committed.
 
-Stature compiles against Armature 1.1.0 from Maven local first, then from
-`https://maven.ellipog.dev`. Until that version is released, publish it once from the sibling
-checkout:
+Stature compiles against the Armature version pinned in `gradle.properties` (`armature_version`),
+from Maven local first and then from `https://maven.ellipog.dev`, where every released Armature is
+published. A clone builds with no sibling checkout. To try an unreleased Armature change, publish
+it from the sibling checkout first:
 
 ```cmd
 ..\armature\gradlew.bat publishToMavenLocal

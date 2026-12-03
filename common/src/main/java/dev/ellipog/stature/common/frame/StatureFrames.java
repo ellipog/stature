@@ -55,11 +55,30 @@ public final class StatureFrames {
     }
 
     /**
+     * Frames read from packs but not yet live: what a reload prepares away from the game thread
+     * and installs once every listener has finished preparing.
+     */
+    public static final class Loaded {
+        private final Registry registry;
+        private final int ignored;
+
+        private Loaded(Registry registry, int ignored) {
+            this.registry = registry;
+            this.ignored = ignored;
+        }
+    }
+
+    /**
      * Reads every frame in every pack, replacing what was there.
      *
      * @return how many frames loaded, which is what the command and the log both report
      */
     public static int load(ResourceManager resources) {
+        return install(read(resources));
+    }
+
+    /** Reads and checks every frame in every pack, without touching the live registry. */
+    public static Loaded read(ResourceManager resources) {
         Map<Identifier, FrameFile> loaded = new LinkedHashMap<>();
         int ignored = 0;
 
@@ -84,10 +103,19 @@ public final class StatureFrames {
         for (String warning : assignments.warnings()) {
             LOG.warn("frame assignment ignored: {}", warning);
         }
+        return new Loaded(new Registry(Map.copyOf(loaded), assignments), ignored);
+    }
 
-        registry = new Registry(Map.copyOf(loaded), assignments);
-        LOG.info("Loaded {} frame(s){}", loaded.size(), ignored == 0 ? "" : " (" + ignored + " ignored)");
-        return loaded.size();
+    /**
+     * Makes what {@link #read} prepared the live registry, in one swap.
+     *
+     * @return how many frames are now loaded
+     */
+    public static int install(Loaded loaded) {
+        registry = loaded.registry;
+        int count = loaded.registry.files().size();
+        LOG.info("Loaded {} frame(s){}", count, loaded.ignored == 0 ? "" : " (" + loaded.ignored + " ignored)");
+        return count;
     }
 
     /** Forgets everything, which is what a server that has not loaded yet should see. */

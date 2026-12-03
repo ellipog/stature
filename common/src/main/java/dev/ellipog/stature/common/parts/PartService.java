@@ -1,6 +1,7 @@
 package dev.ellipog.stature.common.parts;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import dev.ellipog.stature.api.AxesTransition;
@@ -10,6 +11,7 @@ import dev.ellipog.stature.common.StatureScale;
 import dev.ellipog.stature.common.frame.FrameFile;
 import dev.ellipog.stature.common.frame.FrameService;
 import dev.ellipog.stature.common.frame.StatureFrames;
+import dev.ellipog.stature.common.net.PartsPayload;
 import dev.ellipog.stature.common.net.StaturePackets;
 
 import net.minecraft.resources.Identifier;
@@ -36,6 +38,12 @@ public final class PartService {
 
     private static final String KEY_PARTS = "stature_parts";
 
+    /**
+     * The most part factors one entity carries. Every write path stops here, because a tracking
+     * client refuses a parts packet past it and would be disconnected.
+     */
+    public static final int MAX_PARTS = PartsPayload.MAX_ENTRIES;
+
     /** The rig every entity falls back to: the built-in humanoid, always present. */
     public static final String DEFAULT_RIG = "stature:humanoid";
 
@@ -60,7 +68,8 @@ public final class PartService {
     /**
      * Sets one part's factors, eased over {@code ticks}.
      *
-     * @throws IllegalArgumentException for a blank path (factors validate themselves)
+     * @throws IllegalArgumentException for a blank path (factors validate themselves), or a new
+     *                                  path on an entity that already carries {@link #MAX_PARTS}
      * @throws IllegalStateException    when called anywhere but the server
      */
     public static void setPart(LivingEntity entity, String path, ScaleAxes factors, int ticks, Easing easing) {
@@ -68,6 +77,9 @@ public final class PartService {
         requirePath(path);
 
         StatureScale duck = (StatureScale) entity;
+        if (!roomFor(entity, List.of(path))) {
+            throw new IllegalArgumentException("an entity carries at most " + MAX_PARTS + " part factors");
+        }
         ScaleAxes from = duck.stature$partFactors().getOrDefault(path, ScaleAxes.UNIFORM);
         duck.stature$partFactors().put(path, factors);
         if (ticks <= 0) {
@@ -96,6 +108,18 @@ public final class PartService {
         duck.stature$partFactors().clear();
         duck.stature$partTransitions().clear();
         StaturePackets.broadcastParts(entity, syncMap(entity));
+    }
+
+    /** Whether setting these paths keeps the entity within {@link #MAX_PARTS}. */
+    public static boolean roomFor(LivingEntity entity, List<String> paths) {
+        Map<String, ScaleAxes> current = ((StatureScale) entity).stature$partFactors();
+        int added = 0;
+        for (String path : paths) {
+            if (!current.containsKey(path)) {
+                added++;
+            }
+        }
+        return current.size() + added <= MAX_PARTS;
     }
 
     /** Whether this entity carries any part state worth saving or syncing. */
@@ -170,6 +194,10 @@ public final class PartService {
                 LOG.warn("ignoring a saved part that names no path; it stays vanilla");
                 return;
             }
+            if (duck.stature$partFactors().size() >= MAX_PARTS) {
+                LOG.warn("ignoring saved part {}: an entity carries at most {} part factors", path, MAX_PARTS);
+                return;
+            }
             try {
                 duck.stature$partFactors().put(path, new ScaleAxes(x, y, z));
             } catch (IllegalArgumentException e) {
@@ -179,9 +207,27 @@ public final class PartService {
         return seen[0];
     }
 
+    /**
+     * The factors as they will be once every ease lands: a part mid-ease reads as its target.
+     *
+     * <p>The live map holds this tick's eased factors, which is what gets drawn. A save and a
+     * respawn copy want the target, or stopping mid-ease freezes an in-between shape for good.
+     */
+    public static Map<String, ScaleAxes> settledFactors(StatureScale duck) {
+        Map<String, AxesTransition> transitions = duck.stature$partTransitions();
+        if (transitions.isEmpty()) {
+            return duck.stature$partFactors();
+        }
+        Map<String, ScaleAxes> settled = new LinkedHashMap<>(duck.stature$partFactors());
+        for (Map.Entry<String, AxesTransition> entry : transitions.entrySet()) {
+            settled.put(entry.getKey(), entry.getValue().target());
+        }
+        return settled;
+    }
+
     /** Saves factors only: easing progress is transient, targets travel. */
     public static void save(StatureScale duck, ValueOutput output) {
-        Map<String, ScaleAxes> factors = duck.stature$partFactors();
+        Map<String, ScaleAxes> factors = settledFactors(duck);
         if (factors.isEmpty()) {
             return;
         }

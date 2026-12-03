@@ -104,12 +104,16 @@ class ServerMixinContractTest {
                 net.minecraft.world.level.BlockGetter.class,
                 net.minecraft.core.BlockPos.class,
                 net.minecraft.world.phys.shapes.CollisionContext.class};
-        assertEquals(shape, net.minecraft.world.level.block.state.BlockBehaviour.class
-                .getDeclaredMethod("getCollisionShape", params).getReturnType());
         assertEquals(shape, net.minecraft.world.level.block.BambooStalkBlock.class
                 .getDeclaredMethod("getCollisionShape", params).getReturnType());
         assertEquals(shape, net.minecraft.world.level.block.CrossCollisionBlock.class
                 .getDeclaredMethod("getCollisionShape", params).getReturnType());
+        // Fences reach the cross-collision override: one hook there covers them and bars alike.
+        assertEquals(net.minecraft.world.level.block.CrossCollisionBlock.class,
+                net.minecraft.world.level.block.FenceBlock.class.getSuperclass());
+        org.junit.jupiter.api.Assertions.assertThrows(NoSuchMethodException.class, () ->
+                net.minecraft.world.level.block.FenceBlock.class
+                        .getDeclaredMethod("getCollisionShape", params));
     }
 
     @Test
@@ -118,5 +122,16 @@ class ServerMixinContractTest {
                 net.minecraft.core.BlockPos.class,
                 net.minecraft.world.level.block.state.BlockState.class);
         assertEquals(void.class, method.getReturnType());
+        // The heavy step wraps the call inside walkingStepSound, which every walking entity
+        // reaches whatever its own playStepSound does.
+        assertEquals(void.class, Entity.class.getDeclaredMethod("walkingStepSound",
+                net.minecraft.core.BlockPos.class,
+                net.minecraft.world.level.block.state.BlockState.class).getReturnType());
+        // And reshapes the sound where it is played: the entity's playSound and the player's
+        // override of it, which never calls the entity's.
+        var sound = new Class<?>[]{net.minecraft.sounds.SoundEvent.class, float.class, float.class};
+        assertEquals(void.class, Entity.class.getDeclaredMethod("playSound", sound).getReturnType());
+        assertEquals(void.class, net.minecraft.world.entity.player.Player.class
+                .getDeclaredMethod("playSound", sound).getReturnType());
     }
 }

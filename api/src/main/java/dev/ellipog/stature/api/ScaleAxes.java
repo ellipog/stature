@@ -68,11 +68,24 @@ public record ScaleAxes(float width, float height, float depth) {
         return this.depth / this.width;
     }
 
-    /** Point on the line from {@code from} to {@code to} at {@code t}, per component. */
+    /**
+     * Point on the line from {@code from} to {@code to} at {@code t}, per component.
+     *
+     * <p>Each component is kept positive. Elastic and back easings pass their target on the way in
+     * (elastic reaches 1.25 at a tenth of the way), so a shrink to under a fifth of the start
+     * would otherwise overshoot through zero, and the constructor would throw from inside an
+     * entity tick. The floor is the bottom of the scale envelope, or the lower end itself when a
+     * frame asks for less than that.
+     */
     public static ScaleAxes lerp(ScaleAxes from, ScaleAxes to, double t) {
         return new ScaleAxes(
-                (float) (from.width + (to.width - from.width) * t),
-                (float) (from.height + (to.height - from.height) * t),
-                (float) (from.depth + (to.depth - from.depth) * t));
+                between(from.width, to.width, t),
+                between(from.height, to.height, t),
+                between(from.depth, to.depth, t));
+    }
+
+    private static float between(float from, float to, double t) {
+        float value = (float) (from + (to - from) * t);
+        return Math.max(Math.min(ScaleLimits.MIN, Math.min(from, to)), value);
     }
 }

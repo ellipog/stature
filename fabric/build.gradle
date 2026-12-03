@@ -75,17 +75,42 @@ fabricApi {
     }
 }
 
+// The wiring test (src/test) holds the gametest registrations to the shared bodies, so it needs
+// the gametest source set's classes and its fabric.mod.json on its classpath. The gametest source
+// set is never shipped; this only lets a headless JUnit run read it.
+sourceSets {
+    test {
+        compileClasspath += sourceSets.gametest.output
+        runtimeClasspath += sourceSets.gametest.output
+    }
+}
+
 // Loom 1.17.21's acceptGameTestEula task writes the clientGameTest run directory, not the
 // headless gameTest one, so the server run starts with no eula.txt and writes a default
 // eula=false (and logs "Failed to load eula.txt"). Q14 approved acceptance, so write the
 // file the gameTest server actually reads; GameTestServer does not check it, this only
 // keeps the run directory consistent with the approved setting and the log quiet.
+//
+// The client tour (StatureTour) starts from a fresh world, a fresh screenshot folder and a
+// default config every run, so a screenshot always shows this build and nothing left over from
+// the last one. The same shape as Tenet's tour.
 tasks.configureEach {
     if (name == 'runGameTest') {
         doFirst {
             def eula = file('build/run/gameTest/eula.txt')
             eula.parentFile.mkdirs()
             eula.text = 'eula=true\n'
+        }
+    }
+    if (name == 'runClientGameTest') {
+        doFirst {
+            def runDir = file('build/run/clientGameTest')
+            ['saves', 'screenshots', 'config/stature.json'].each {
+                def target = new File(runDir, it)
+                if (target.isDirectory() ? !target.deleteDir() : (target.exists() && !target.delete())) {
+                    throw new GradleException("could not delete ${target}; stop the previous client game test first")
+                }
+            }
         }
     }
 }

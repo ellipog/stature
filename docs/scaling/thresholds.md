@@ -83,21 +83,21 @@ The server creates the file with its defaults on first start. It is re-read by
 | `riding_offset` | true | A mount's passenger attachment follows the riding offset channel |
 | `explosion_scale` | true | Explosions with a living cause use the scaled radius |
 | `drops_scale` | true | Loot-table stack counts use the scaled count |
-| `projectile_scale_strength` | 1.0 | Multiplier on the followed projectile factor. 0 to 4 |
+| `projectile_scale_strength` | 1.0 | Power on the followed projectile factor: 1 follows, 0 is vanilla. 0 to 4 |
 | `projectile_scale_min` | 0.25 | Lower clamp on the projectile factor, including overrides. Above 0 |
 | `projectile_scale_max` | 4.0 | Upper clamp on the projectile factor. At least the minimum |
 | `projectile_damage_strength` | 1.0 | Linear damage strength: `1 + (factor - 1) * strength`. 0 to 4 |
 | `projectile_speed_strength` | 0.5 | Launch-speed exponent: `factor ^ strength`. 0 to 2 |
-| `item_pickup_range_strength` | 1.0 | Multiplier on the followed pickup factor. 0 to 4 |
+| `item_pickup_range_strength` | 1.0 | Power on the followed pickup factor: 1 follows, 0 is vanilla. 0 to 4 |
 | `item_pickup_range_min` | 0.25 | Lower clamp on the pickup factor. Above 0 |
 | `item_pickup_range_max` | 4.0 | Upper clamp on the pickup factor. At least the minimum |
-| `riding_offset_strength` | 1.0 | Multiplier on the followed seat factor. 0 to 4 |
+| `riding_offset_strength` | 1.0 | Power on the followed seat factor: 1 follows, 0 is vanilla. 0 to 4 |
 | `riding_offset_min` | 0.0625 | Lower clamp on the seat factor. The bottom of the scale envelope |
 | `riding_offset_max` | 16.0 | Upper clamp on the seat factor. The top of the scale envelope |
-| `explosion_scale_strength` | 1.0 | Multiplier on the followed explosion factor. 0 to 4 |
+| `explosion_scale_strength` | 1.0 | Power on the followed explosion factor: 1 follows, 0 is vanilla. 0 to 4 |
 | `explosion_scale_min` | 0.25 | Lower clamp on the explosion factor. Above 0 |
 | `explosion_scale_max` | 3.0 | Upper clamp on the explosion factor. At least the minimum |
-| `drops_scale_strength` | 1.0 | Multiplier on the followed drops factor. 0 to 4 |
+| `drops_scale_strength` | 1.0 | Power on the followed drops factor: 1 follows, 0 is vanilla. 0 to 4 |
 | `drops_scale_min` | 1.0 | Lower clamp on the drops factor. 1.0 means never less than vanilla |
 | `drops_scale_max` | 3.0 | Upper clamp on the drops factor. At least the minimum |
 | `presets_enabled` | true | Whether `/stature preset` and `/stature preset list` work |
@@ -177,8 +177,11 @@ stored. The override is kept for when the feature is switched back on.
 
 Each feature has a numeric family in the same file:
 
-- `<channel>_strength` multiplies the followed value. It does not multiply an explicit per-entity
-  override; an override is already a deliberate choice.
+- `<channel>_strength` sets how steeply the channel follows the size: the followed value is raised
+  to this power, which is the same as multiplying the channel's exponent. 1 follows as declared,
+  0.5 follows half as steeply (a 4x creeper's blast is 2x, a quarter-size one's is half), and 0
+  stays vanilla. A 1x entity is unchanged at any strength. It does not touch an explicit
+  per-entity override; an override is already a deliberate choice.
 - `<channel>_min` and `<channel>_max` clamp the final factor, including an override, because these
   factors can change hitboxes, explosion radii and drop counts. A minimum above its maximum keeps
   the previous pair.

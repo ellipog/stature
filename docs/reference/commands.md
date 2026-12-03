@@ -263,7 +263,8 @@ A group resolves through the entity's rig at set time, and the resulting model p
 travel; a later rig change does not reinterpret a factor that is already set. A raw path passes the
 command if its syntax is valid, because only the client's model knows whether the path exists; a
 path that is not on the model is reported once in the client log and does nothing. `part list`
-prints the factors by path, not by group name.
+prints the factors by path, not by group name. An entity holds at most 32 part paths; a set that
+would add more is refused with a message, and the entity keeps the factors it had.
 
 ## Reading state
 

@@ -4,6 +4,7 @@ import java.util.Map;
 
 import dev.ellipog.stature.api.ScaleAxes;
 import dev.ellipog.stature.common.StatureScale;
+import dev.ellipog.stature.common.channel.ChannelService;
 import dev.ellipog.stature.common.client.PartPoseScope;
 import dev.ellipog.stature.common.client.RenderSampler;
 import dev.ellipog.stature.common.client.StatureRenderState;
@@ -34,16 +35,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * uniform is bent there.
  *
  * <pre>
- * LivingEntityRenderer.java:85   float scale = state.scale;
- * LivingEntityRenderer.java:86   poseStack.scale(scale, scale, scale);
- * LivingEntityRenderer.java:88   poseStack.scale(-1.0F, -1.0F, 1.0F);
+ * LivingEntityRenderer   float scale = state.scale;
+ * LivingEntityRenderer   poseStack.scale(scale, scale, scale);
+ * LivingEntityRenderer   this.setupRotations(state, poseStack, state.bodyRot, scale);
+ * LivingEntityRenderer   poseStack.scale(-1.0F, -1.0F, 1.0F);
  * </pre>
  *
- * <p>The second scale is the model's facing flip and must be left alone. The handler tells the
- * two apart by their arguments rather than by order -- the entity scale is uniform and positive,
- * the flip is not -- so anything it does not recognise is passed straight through. A
- * {@code WrapOperation} rather than a redirect, so another mod wrapping the same call composes
- * instead of conflicting.
+ * <p>The handler tells the two calls apart by their arguments rather than by order: the entity
+ * scale is uniform and positive, the facing flip is exactly {@code (-1, -1, 1)}, and anything else
+ * is passed straight through. The uniform part of the picture goes on the first call. The shape
+ * goes on the flip, because that one comes after the body rotations: width and depth are the
+ * model's own left-right and front-back, so they have to turn with it. Bent onto the first call
+ * they would stretch along the world's X and Z, and a wide, shallow mob would turn deep when it
+ * faced east and shear on the way round. A {@code WrapOperation} rather than a redirect, so
+ * another mod wrapping the same call composes instead of conflicting.
  *
  * <p>The incoming uniform is authoritative: the draw is
  * {@code incoming × (visual / attribute) × shape}. Outside the inventory the incoming uniform
@@ -70,7 +75,15 @@ public abstract class LivingEntityRendererMixin {
             // The sampler blends the last two client ticks at this frame's partial tick, because
             // the state itself is rebuilt every frame and cannot remember the previous one.
             RenderSampler sampler = scaled.stature$renderSampler();
-            render.stature$pushVisual(sampler.scale(partialTicks), entity.getScale(), sampler.axes(partialTicks));
+            if (sampler.seeded()) {
+                render.stature$pushVisual(
+                        sampler.scale(partialTicks), entity.getScale(), sampler.axes(partialTicks));
+            } else {
+                // Drawn before its first client tick: nothing to blend yet, so draw it as it is.
+                render.stature$pushVisual(
+                        ChannelService.visualScale(entity, entity.getScale()), entity.getScale(),
+                        scaled.stature$axes());
+            }
             render.stature$pushChannels(scaled.stature$channelOverrides());
             render.stature$pushParts(scaled.stature$partFactors());
         }
@@ -89,20 +102,30 @@ public abstract class LivingEntityRendererMixin {
             PoseStack poseStack,
             SubmitNodeCollector submitNodeCollector,
             CameraRenderState camera) {
-        if (x != y || y != z || x <= 0.0F || !(state instanceof StatureRenderState render)) {
+        if (!(state instanceof StatureRenderState render)) {
+            original.call(instance, x, y, z);
+            return;
+        }
+        if (x == -1.0F && y == -1.0F && z == 1.0F) {
+            // The facing flip, after the body rotations: the shape bends the model in its own
+            // frame here. Exactly the flip when the shape is uniform.
+            ScaleAxes shape = render.stature$visualShape();
+            original.call(instance, -shape.width(), -shape.height(), shape.depth());
+            return;
+        }
+        if (x != y || y != z || x <= 0.0F) {
             original.call(instance, x, y, z);
             return;
         }
 
         float visual = render.stature$visualScale();
         float attribute = render.stature$attributeScale();
-        ScaleAxes shape = render.stature$visualShape();
         float ratio = attribute != 0.0F ? visual / attribute : 1.0F;
         if (!Float.isFinite(ratio)) {
             ratio = 1.0F;
         }
-        original.call(
-                instance, x * ratio * shape.width(), x * ratio * shape.height(), x * ratio * shape.depth());
+        float uniform = x * ratio;
+        original.call(instance, uniform, uniform, uniform);
     }
 
     /**
@@ -119,13 +142,15 @@ public abstract class LivingEntityRendererMixin {
             SubmitNodeCollector submitNodeCollector,
             CameraRenderState camera,
             CallbackInfo info) {
+        // A submit that threw never reached its RETURN; its scope must not pose this entity.
+        PartPoseScope.clearSubmit();
         if (state instanceof StatureRenderState render) {
             Map<String, ScaleAxes> factors = render.stature$partFactors();
             if (!factors.isEmpty()) {
                 @SuppressWarnings({"rawtypes", "unchecked"})
                 EntityModel<?> model = ((LivingEntityRenderer) (Object) this).getModel();
                 Map<ModelPart, ScaleAxes> resolved = PartPoseScope.resolveNodes(
-                        model.getClass().getSimpleName(), model.root(), factors);
+                        model.getClass().getSimpleName(), model.root(), factors, true);
                 if (!resolved.isEmpty()) {
                     PartPoseScope.setSubmit(resolved);
                 }

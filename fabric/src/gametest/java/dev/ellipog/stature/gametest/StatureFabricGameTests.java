@@ -93,6 +93,16 @@ public final class StatureFabricGameTests {
     }
 
     @GameTest(structure = "fabric-gametest-api-v1:empty", maxTicks = 100, padding = 5)
+    public void projectileScaleSurvivesReload(GameTestHelper helper) {
+        StatureGameTests.projectileScaleSurvivesReload(helper);
+    }
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty", maxTicks = 100, padding = 5)
+    public void midEaseSaveLandsOnTarget(GameTestHelper helper) {
+        StatureGameTests.midEaseSaveLandsOnTarget(helper);
+    }
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty", maxTicks = 100, padding = 5)
     public void projectileScaleDisabledIsVanilla(GameTestHelper helper) {
         StatureGameTests.projectileScaleDisabledIsVanilla(helper);
     }

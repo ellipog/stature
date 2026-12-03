@@ -40,7 +40,8 @@ Stature has not been released yet. This section covers everything on `master` so
   types; everything outside the facade package is internal.
 - Five M10 channels, each with a config switch, strength and min/max clamps, per-entity overrides
   and frame support: `projectile_scale`, `item_pickup_range`, `riding_offset`, `explosion_scale`
-  and `drops_scale`.
+  and `drops_scale`. The strength is a power on the followed value: 1 follows, 0.5 follows half as
+  steeply, 0 is vanilla, and a 1x entity is unchanged at any strength.
 - Projectiles fired by a scaled entity inherit its size, hitbox, damage and launch speed. The size
   is saved with the projectile and the damage is applied once at the hurt funnel.
 - Item and experience pickup scans use the scaled reach of `item_pickup_range`.
@@ -76,7 +77,7 @@ Stature has not been released yet. This section covers everything on `master` so
 
 ### Changed
 
-- Stature now requires Armature 1.1.0 or newer on both sides. The loader seam, networking and
+- Stature now requires Armature 1.2.0 or newer on both sides. The loader seam, networking and
   config file reader are Armature's; the scale, channels, frames, collision, attribute bridges,
   matrix maths and the public API stay Stature's.
 - `config/stature.json` keeps its path, keys, defaults and semantics, but is now read through
@@ -142,3 +143,46 @@ Stature has not been released yet. This section covers everything on `master` so
   proximity multiplier stops growing at 8x. The new `camera_shake_strength` (default 1.0) and
   `camera_shake_self_strength` (default 0.35) keys multiply both channels; 0 turns either off.
   The `seismic_footsteps` switch and the vanilla Screen Effect slider still apply.
+- Seismic footsteps reach every walking entity. Most mobs play their own step sound and never
+  reached the block step the old hook sat in, so only players stomped; a 16x zombie now sounds
+  and shakes like a 16x player.
+- Saving, respawning or changing dimension in the middle of an ease keeps the size, channel or
+  part value the ease was heading for, not the in-between value of that tick.
+- An elastic or back ease that overshoots below zero no longer produces a zero or negative axis or
+  channel value for a tick.
+- A scaled projectile restored from a save (a chunk reload, a dimension change, a restart) keeps
+  its size and is not sped up a second time. A projectile fired without Stature, or before it was
+  installed, stays vanilla when it is reloaded.
+- A projectile hit that deals no damage (a blocked shot, an invulnerable victim) no longer leaves
+  its damage multiplier for the next hurt in the same tick, and thrown potions never carry one.
+- Vanilla `/reload` re-evaluates automatic frames after the new tags are bound, so a frame
+  declared for an entity tag matches the tags that same reload loaded. A reload that fails in some
+  other listener now keeps the old frames and rigs along with the rest of the old data.
+- An inverted min/max pair in `config/stature.json` keeps that pair's previous values with a
+  warning, instead of costing every other edit in the file.
+- Glass panes stay solid to micro entities: stained panes extend iron bars in code and were
+  porous with them. Panes a mod adds to `c:glass_panes` count too, for both the porous check and
+  the macro trample list.
+- A shaped entity's model stretches along its own axes as it turns, not the world's. The width,
+  height and depth multipliers are applied in model space, after the body rotation.
+- A scaled entity coming into view is drawn at its size from the first frame instead of blending
+  up from 1x over one tick.
+- The culling box for a shaped, oversized or long-limbed model covers what is drawn, so it no
+  longer vanishes while still on screen.
+- An entity carries at most 32 part factors, the most one parts packet holds. The command now
+  says so; before, a 33rd factor made every viewer disconnect on a packet their client refused.
+- A part pose left by a renderer that failed mid-draw can no longer leak onto the next entity.
+- A scaled-up entity's shadow fades at a distance that follows its scale instead of vanilla's fixed
+  16 blocks, so a giant seen whole from a distance still has one.
+- The built-in humanoid `head` group no longer names `hat`. In 26.3 the hat layer is a child of
+  the head, so it already followed, and the extra path only logged a warning on every player.
+- A layer model that lacks a part path, such as the elytra having no `body`, no longer logs a
+  warning; only the entity's own model is checked.
+
+### Performance
+
+- The hook on every block's collision query is gone. Fences and bars were already handled where
+  vanilla computes their shape, so the general hook never changed anything.
+- A viewer who starts tracking an entity at its default shape gets no size packet: vanilla's
+  attribute sync already carries the scale, and the client's fresh copy already has the rest.
+  A join or a chunk crossing no longer costs one packet per mob in view.

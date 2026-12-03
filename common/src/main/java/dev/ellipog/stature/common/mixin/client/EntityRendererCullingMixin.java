@@ -20,10 +20,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * <p>Vanilla culls on the <em>box</em>: {@code getBoundingBoxForCulling(entity, pt).inflate(0.5)}.
  * Past the envelope the picture separates from the box on purpose -- a dangerous-mode model override
  * or a limb part factor -- so a 100× model vanishes the moment its 16× box leaves the frustum.
- * The hook inflates the culling box by the visual excess: the model ratio above the box, or the
- * largest part overhang. At 1× with no factors the excess is zero and culling is bit-for-bit
- * vanilla. Absurd sizes inflate to effectively-uncullable, which is the honest answer for a
- * picture hundreds of blocks wide.
+ * The hook grows the culling box by the visual excess, measured from the box it is given:
+ *
+ * <ul>
+ *   <li>A model ratio {@code r} above the box draws {@code r} times the box about the feet, so it
+ *       reaches {@code (r - 1)} box heights above the top and half that many footprints out to
+ *       each side, and nothing below.
+ *   <li>A shaped model turns with the entity while its box does not, so the picture can reach the
+ *       longer horizontal side along either axis.
+ *   <li>A limb part factor can pull a limb out in any direction, so its overhang grows the box
+ *       every way.
+ * </ul>
+ *
+ * <p>At 1x with no factors every excess is zero and culling is bit-for-bit vanilla. Absurd sizes
+ * inflate to effectively-uncullable, which is the honest answer for a picture hundreds of blocks
+ * wide.
  */
 @Mixin(EntityRenderer.class)
 public abstract class EntityRendererCullingMixin {
@@ -41,20 +52,30 @@ public abstract class EntityRendererCullingMixin {
         if (!(base > 0.0F) || !Float.isFinite(base)) {
             return;
         }
-        float excess = 0.0F;
+        AABB box = cir.getReturnValue();
+        double footprint = Math.max(box.getXsize(), box.getZsize());
+        double height = box.getYsize();
+        double side = Math.abs(box.getXsize() - box.getZsize()) * 0.5;
+        double up = 0.0;
         float model = ChannelService.visualScale(living, base);
         if (model > base && Float.isFinite(model)) {
-            excess = Math.max(
-                    excess, (model / base - 1.0F) * Math.max(living.getBbWidth(), living.getBbHeight()) * 0.5F);
+            double over = model / base - 1.0;
+            side += over * footprint * 0.5;
+            up = over * height;
         }
+        double limbs = 0.0;
         for (ScaleAxes factors : scaled.stature$partFactors().values()) {
             float limb = Math.max(factors.width(), Math.max(factors.height(), factors.depth()));
             if (limb > 1.0F) {
-                excess = Math.max(excess, (limb - 1.0F) * living.getBbWidth());
+                limbs = Math.max(limbs, (limb - 1.0) * Math.max(footprint, height));
             }
         }
-        if (excess > 0.0F && Float.isFinite(excess)) {
-            cir.setReturnValue(cir.getReturnValue().inflate(excess, excess, excess));
+        if (side == 0.0 && up == 0.0 && limbs == 0.0) {
+            return;
+        }
+        AABB grown = box.inflate(side + limbs, limbs, side + limbs).expandTowards(0.0, up, 0.0);
+        if (!grown.hasNaN()) {
+            cir.setReturnValue(grown);
         }
     }
 }

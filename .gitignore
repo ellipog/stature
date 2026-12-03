@@ -37,3 +37,5 @@ runs
 
 # gametest and run profiles write logs under the module that ran them
 common/logs/
+fabric/logs/
+neoforge/logs/

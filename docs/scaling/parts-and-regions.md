@@ -22,7 +22,7 @@ The file name is the rig id, so `data/mypack/stature/rigs/quadruped.json` is `my
   "parent": "stature:humanoid",
   "groups": {
     "head": {
-      "paths": ["head", "hat"],
+      "paths": ["head"],
       "box": [0.0, 0.72, 0.0, 1.0, 1.0, 1.0]
     },
     "tail": {
@@ -50,13 +50,16 @@ The built-in `stature:humanoid` rig cannot be replaced. Extend it with `parent` 
 
 | Group | Model paths | Box |
 |---|---|---|
-| `head` | `head`, `hat` | `0.0, 0.72, 0.0` to `1.0, 1.0, 1.0` |
+| `head` | `head` | `0.0, 0.72, 0.0` to `1.0, 1.0, 1.0` |
 | `torso` | `body` | `0.2, 0.35, 0.2` to `0.8, 0.72, 0.8` |
 | `arm.left` | `left_arm` | `0.8, 0.35, 0.3` to `1.0, 0.7, 0.7` |
 | `arm.right` | `right_arm` | `0.0, 0.35, 0.3` to `0.2, 0.7, 0.7` |
 | `leg.left` | `left_leg` | `0.55, 0.0, 0.3` to `0.8, 0.35, 0.7` |
 | `leg.right` | `right_leg` | `0.2, 0.0, 0.3` to `0.45, 0.35, 0.7` |
 | `all` | the model root | the whole box |
+
+The outer hat layer is a child of `head` in every vanilla humanoid model, so it follows the head
+group without being named. Naming it again, as `hat` or `head.hat`, would warn or scale it twice.
 
 ## Part factors
 
@@ -81,6 +84,11 @@ stored, saved and synced, so changing the rig later does not reinterpret a facto
 set. A raw dot path passes the command if its syntax is valid; only the client's model knows
 whether the path exists, and a missing path is logged once and does nothing.
 
+One entity carries at most 32 part factors, counted by model path, which is what one sync packet
+holds. A command that would go past that is refused with a message and changes nothing; reset some
+parts first. A frame's parts count against the same limit, and a save holding more loads the first
+32 with a warning.
+
 Factors are multipliers in context: `head: [2, 2, 2]` doubles the head inside whatever frame or
 scale the entity already has. The render side applies them where a part's pose is written, after
 vanilla's own part scale, so baby offsets and pack-defined model scales keep working underneath.
@@ -91,11 +99,16 @@ the flag, parts change only the picture.
 
 ### What follows a part
 
-Layers that traverse the same posed nodes, including armour, elytra and held items, inherit the
-part's pose. That is why the seam is on the part's pose rather than in any one renderer.
+Layers that traverse the same posed nodes, including armour and held items, inherit the part's
+pose. That is why the seam is on the part's pose rather than in any one renderer.
+
+The elytra does not. It is its own model, with the wings on its root and no `body` node, so a
+`torso` factor never reaches it: on a widened torso the wings keep the size the uniform scale gives
+them. A missing node on a layer model like this is expected and is not logged; only a path that
+the entity's own model lacks is warned about.
 
 First-person arms are vanilla's separate rig. They follow the arm part factors unless the frame
-sets `first_person_arms: true`, which keeps the hands vanilla. Sleeves travel with the arms.
+sets `vanilla_first_person_arms: true`. Sleeves travel with the arms.
 
 The held item also has its own `stature:held_item` [[channel|channel]], off by default, for the
 case where the item should scale independently of the hand. The name tag's height and the shadow
@@ -167,5 +180,6 @@ path that is not a path, or gives a box that is not six numbers or whose minimum
 maximums is reported and skipped. A rig whose `parent` is unknown is skipped too. The rest of the
 pack still loads.
 
-A part path that the client's model does not have is warned about once per model and path. A
-region whose group is unknown is skipped when a hit lands. Neither failure takes the frame down.
+A part path that the entity's own client model does not have is warned about once per model and
+path. A region whose group is unknown is skipped when a hit lands. Neither failure takes the frame
+down.

@@ -256,6 +256,17 @@ class StatureConfigTest {
     }
 
     @Test
+    void anInvertedPairDoesNotCostTheRestOfTheFile() {
+        StatureConfig.apply(JsonParser.parseString(
+                "{\"projectile_scale_min\": 5.0, \"explosion_scale_max\": 2.0,"
+                        + " \"drops_scale_strength\": 0.5}").getAsJsonObject(), "test");
+        assertEquals(0.25F, StatureConfig.tuning("projectile_scale_min"));
+        assertEquals(4.0F, StatureConfig.tuning("projectile_scale_max"));
+        assertEquals(2.0F, StatureConfig.tuning("explosion_scale_max"));
+        assertEquals(0.5F, StatureConfig.tuning("drops_scale_strength"));
+    }
+
+    @Test
     void aTuningMinAndMaxMayMoveTogether() {
         StatureConfig.apply(JsonParser.parseString(
                 "{\"drops_scale_min\": 2.0, \"drops_scale_max\": 4.0}")

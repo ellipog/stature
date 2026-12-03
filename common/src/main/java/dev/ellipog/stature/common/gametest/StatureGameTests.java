@@ -524,6 +524,62 @@ public final class StatureGameTests {
         helper.succeed();
     }
 
+    /**
+     * M10: a fired arrow that is saved and loaded again (a chunk reload, a dimension change) keeps
+     * its speed. Vanilla reads the owner back before anything else, and that must not count as a
+     * second firing: the saved motion already carries the boost.
+     */
+    public static void projectileScaleSurvivesReload(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Zombie shooter = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new BlockPos(2, 2, 2));
+        ScaleService.apply(shooter, new ScaleState(4.0F, ScaleAxes.UNIFORM));
+        Arrow arrow = new Arrow(level, shooter, new ItemStack(Items.ARROW), null);
+        arrow.shoot(0.0, 0.0, 1.0, 3.0F, 0.0F);
+        double fired = arrow.getDeltaMovement().length();
+
+        TagValueOutput out =
+                TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+        arrow.saveWithoutId(out);
+        Arrow fresh = new Arrow(EntityTypes.ARROW, level);
+        fresh.load(TagValueInput.create(
+                ProblemReporter.DISCARDING, level.registryAccess(), out.buildResult()));
+
+        helper.assertTrue(fresh.getOwner() == shooter, "the reloaded arrow lost its owner");
+        helper.assertValueEqual(4.0F, ((StatureProjectile) fresh).stature$projectileScale(),
+                "the reloaded arrow lost its inherited scale");
+        helper.assertTrue(Math.abs(fresh.getDeltaMovement().length() - fired) < 1e-3,
+                "the reloaded arrow was boosted again: " + fresh.getDeltaMovement().length()
+                        + " after firing at " + fired);
+        helper.assertTrue(Math.abs(fresh.getBbWidth() - 2.0F) < 1e-3F,
+                "the reloaded arrow hitbox did not keep its size: " + fresh.getBbWidth());
+        helper.succeed();
+    }
+
+    /**
+     * M2: an entity saved halfway through an ease loads at the size it was easing to, not at the
+     * in-between size of the tick it was saved on.
+     */
+    public static void midEaseSaveLandsOnTarget(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new BlockPos(2, 2, 2));
+        ScaleService.setSize(zombie, new ScaleState(4.0F, new ScaleAxes(1.0F, 1.0F, 2.0F)), 40, Easing.LINEAR);
+        helper.runAfterDelay(10, () -> {
+            helper.assertTrue(ScaleService.stateOf(zombie).scale() < 4.0F,
+                    "the ease landed before the save it was meant to interrupt");
+            TagValueOutput out = TagValueOutput.createWithContext(
+                    ProblemReporter.DISCARDING, level.registryAccess());
+            zombie.saveWithoutId(out);
+            Zombie fresh = new Zombie(EntityTypes.ZOMBIE, level);
+            fresh.load(TagValueInput.create(
+                    ProblemReporter.DISCARDING, level.registryAccess(), out.buildResult()));
+            ScaleState loaded = ScaleService.stateOf(fresh);
+            helper.assertValueEqual(4.0F, loaded.scale(), "a mid-ease save froze the in-between scale");
+            helper.assertTrue(new ScaleAxes(1.0F, 1.0F, 2.0F).equals(loaded.axes()),
+                    "a mid-ease save froze the in-between axes: " + loaded.axes());
+            helper.succeed();
+        });
+    }
+
     /** M10: turning projectile_scale off gives the exact vanilla arrow. */
     public static void projectileScaleDisabledIsVanilla(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();

@@ -1,0 +1,8 @@
+{
+    "comment": "StatureTour R13: half size, which the default 0.25 edge calls ordinary. The frame's own micro edge makes it micro.",
+    "size": [0.6, 1.8],
+    "scale": 0.5,
+    "thresholds": {
+        "micro": 0.6
+    }
+}

@@ -843,6 +843,7 @@ public final class StatureCommands {
         float depth = (float) DoubleArgumentType.getDouble(context, "depth");
 
         int changed = 0;
+        boolean full = false;
         for (LivingEntity living : living(targets)) {
             List<String> paths = RigRegistry.instance().resolve(PartService.rigOf(living), name);
             if (paths.isEmpty()) {
@@ -856,6 +857,12 @@ public final class StatureCommands {
                         Component.translatable("stature.command.part.badvalue"));
                 return 0;
             }
+            if (!PartService.roomFor(living, paths)) {
+                full = true;
+                context.getSource().sendFailure(Component.translatable(
+                        "stature.command.part.toomany", living.getDisplayName(), PartService.MAX_PARTS));
+                continue;
+            }
             for (String path : paths) {
                 PartService.setPart(living, path, factors, ticks, Easing.EASE_OUT_CUBIC);
             }
@@ -867,8 +874,10 @@ public final class StatureCommands {
                     true);
         }
         if (changed == 0) {
-            context.getSource().sendFailure(
-                    Component.translatable("stature.command.part.unknown", name));
+            if (!full) {
+                context.getSource().sendFailure(
+                        Component.translatable("stature.command.part.unknown", name));
+            }
             return 0;
         }
         return changed;
